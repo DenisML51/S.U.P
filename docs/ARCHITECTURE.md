@@ -261,8 +261,9 @@ src/store/
 
 ## Инфраструктура
 
-- `docker-compose.yml`: `postgres` → `api` (миграции применяются при старте, healthcheck по БД)
-  → `web` (nginx без root, SPA, прокси `/api` и `/api/ws`). Снаружи открыт только порт 3000.
+- Локальный `docker-compose.yml` публикует на loopback порты `web` и `postgres`. Миграции применяются
+  при старте API. `docker-compose.production.yml` запускает миграции через `admin`, после чего API
+  работает с ограниченной ролью `itd_api`. Только `web` публикует порт на loopback для HTTPS-прокси.
 - Заголовки безопасности: страницу и её файлы защищает nginx (`apps/web/nginx-security.conf`,
   подключается в каждый `location` страницы: `add_header` внутри `location` отменяет унаследованные).
   CSP: скрипты только свои, без `eval` (zod работает в `jitless`), картинки — свои, `data:` и `blob:`,

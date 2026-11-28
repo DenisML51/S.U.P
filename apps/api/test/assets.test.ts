@@ -51,6 +51,7 @@ describe('assets', () => {
 
     expect((await upload(app, auth, image, 'application/pdf')).statusCode).toBe(415);
     expect((await upload(app, {}, image)).statusCode).toBe(401);
+    expect((await upload(app, {}, image, 'application/pdf')).statusCode).toBe(401);
   });
 
   it('returns 404 for unknown and malformed ids', async () => {

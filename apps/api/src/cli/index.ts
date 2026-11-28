@@ -12,10 +12,14 @@ import { eq } from 'drizzle-orm';
 import { createServices } from '../app';
 import { loadConfig } from '../config';
 import { connectDatabase, runMigrations, type DatabaseConnection } from '../db/client';
+import { prepareProductionDatabase } from '../db/production';
 import { users } from '../db/schema';
 import { AppError } from '../lib/errors';
 
 const USAGE = `Использование:
+  prepare-production
+      Запускает миграции и готовит ограниченную роль API в PostgreSQL.
+
   create-user --email <email> --name <имя> [--password <пароль>]
       Создаёт аккаунт (работает и при закрытой регистрации).
       Пароль можно передать через переменную окружения ITD_PASSWORD.
@@ -105,6 +109,7 @@ async function importCharacters(database: DatabaseConnection, args: string[]) {
 }
 
 const COMMANDS: Record<string, (database: DatabaseConnection, args: string[]) => Promise<void>> = {
+  'prepare-production': (database) => prepareProductionDatabase(database, loadConfig().DATABASE_URL),
   'create-user': createUser,
   'reset-password': resetPassword,
   'import-characters': importCharacters,
@@ -122,7 +127,7 @@ async function main() {
   const config = loadConfig();
   const database = connectDatabase(config.DATABASE_URL, 2);
   try {
-    await runMigrations(database.db);
+    if (config.NODE_ENV !== 'production' && command !== 'prepare-production') await runMigrations(database.db);
     await run(database, args);
   } finally {
     await database.close();

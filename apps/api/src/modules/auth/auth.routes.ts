@@ -14,6 +14,7 @@ import { authenticate, requireClientHeader } from './authenticate';
 
 export const REFRESH_COOKIE = 'itd_refresh';
 const REFRESH_COOKIE_PATH = '/api/auth';
+const CREDENTIAL_BODY_LIMIT = 8 * 1024;
 
 interface AuthRoutesOptions {
   auth: AuthService;
@@ -22,6 +23,10 @@ interface AuthRoutesOptions {
 }
 
 export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, { auth, hub, cookieSecure }) => {
+  app.addHook('onRequest', async (_request, reply) => {
+    reply.header('cache-control', 'no-store');
+  });
+
   const client = (request: FastifyRequest) => ({ userAgent: request.headers['user-agent'] });
 
   const respondWithSession = (reply: FastifyReply, session: Session, status = 200) => {
@@ -49,13 +54,13 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
 
   app.post(
     '/auth/register',
-    { schema: { body: RegisterRequestSchema }, config: strictLimit(5) },
+    { schema: { body: RegisterRequestSchema }, bodyLimit: CREDENTIAL_BODY_LIMIT, config: strictLimit(5) },
     async (request, reply) => respondWithSession(reply, await auth.register(request.body, client(request)), 201),
   );
 
   app.post(
     '/auth/login',
-    { schema: { body: LoginRequestSchema }, config: strictLimit(10) },
+    { schema: { body: LoginRequestSchema }, bodyLimit: CREDENTIAL_BODY_LIMIT, config: strictLimit(10) },
     async (request, reply) => respondWithSession(reply, await auth.login(request.body, client(request))),
   );
 

@@ -22,12 +22,12 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 docker compose up -d --build
 ```
 
-Приложение: **http://localhost:3000**. Первый пользователь регистрируется на экране входа
-(или через CLI, если регистрация закрыта — см. ниже).
+Приложение доступно на **http://localhost:3000**. Регистрация по умолчанию закрыта, первый аккаунт
+создаётся через CLI. Этот Compose предназначен для локальной разработки.
 
 | Сервис     | Что это                                   | Порт                      |
 | ---------- | ----------------------------------------- | ------------------------- |
-| `web`      | nginx: SPA + прокси `/api` и WebSocket     | `3000` → 8080             |
+| `web`      | nginx: SPA + прокси `/api` и WebSocket     | `127.0.0.1:3000`          |
 | `api`      | Node.js API (Fastify)                     | только внутри сети compose |
 | `postgres` | PostgreSQL 17                             | `127.0.0.1:5432`          |
 
@@ -71,6 +71,61 @@ docker compose exec api node dist/cli.js create-user --email … --name … --pa
 
 Персонажей из старой браузерной версии (localStorage) приложение переносит в аккаунт само при
 первом входе в этом браузере. Любой JSON-лист можно также загрузить кнопкой «Импорт».
+
+## Публичный запуск
+
+Скопируйте `.env.production.example` в `.env.production`. Сгенерируйте отдельное случайное значение
+для каждой из трёх переменных с секретами, используя команду из примера. Запустите стек:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.production.yml build --pull
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --wait
+```
+
+`admin` выполняет миграции и настраивает роль `itd_api`. У этой роли нет права добавлять записи в
+`users`. PostgreSQL и API доступны только в сетях Compose, а nginx принимает подключения от
+прокси на хосте по адресу `127.0.0.1:3000`. У production отдельный том данных. При переносе
+существующей базы сначала сделайте резервную копию, восстановите её в production PostgreSQL и
+запустите `admin`. Смена `POSTGRES_PASSWORD` в файле окружения не меняет пароль в существующем томе.
+
+Для добавления игрока с административного хоста задайте `ITD_PASSWORD` в окружении текущей
+оболочки и запустите команду:
+
+```bash
+docker compose --env-file .env.production -f docker-compose.production.yml run --rm -e ITD_PASSWORD admin \
+  node dist/cli.js create-user --email player@example.com --name "Игрок"
+```
+
+Внешний HTTPS-прокси на хосте должен перенаправлять HTTP на HTTPS, поддерживать WebSocket и передавать
+исходный `Host`. Он должен перезаписывать `X-Forwarded-For` проверенным IP клиента и выставлять
+`X-Forwarded-Proto: https`. Если перед прокси работает CDN или DDoS-фильтр, доверяйте его заголовку
+адреса клиента только от подтверждённых адресов или через защищённый канал к провайдеру. Внешний
+прокси должен оставаться единственным сетевым путём к приложению. Не кэшируйте ответы `/api/` на
+прокси. Доступ к изображениям по URL сохраняется, чтобы обложки и портреты загружались в игровых комнатах.
+
+### Запуск по IP и порту через HTTP
+
+Используйте Docker Compose 2.24.4 или новее и файл `.env.http` со сгенерированными секретами.
+Если файла ещё нет, возьмите `.env.production.example` за основу и задайте все три секрета.
+На VPS храните `.env.http` с доступом только для администратора (`chmod 600 .env.http`).
+
+```bash
+docker compose --env-file .env.http -f docker-compose.production.yml -f docker-compose.http.yml build --pull
+docker compose --env-file .env.http -f docker-compose.production.yml -f docker-compose.http.yml up -d --wait
+```
+
+Откройте входящий TCP-порт `3000` в файрволе VPS и панели провайдера. Адрес приложения —
+`http://IP_СЕРВЕРА:3000`. Другой порт можно задать через `WEB_PORT` в `.env.http`.
+Регистрация закрыта, а PostgreSQL и API остаются во внутренних сетях Docker. При HTTP пароли и
+токены передаются без шифрования. Для закрытой группы можно ограничить порт по IP игроков.
+HTTP-стек использует отдельный том PostgreSQL от локального и HTTPS-стеков.
+
+Чтобы создать аккаунт, задайте `ITD_PASSWORD` в окружении оболочки и выполните:
+
+```bash
+docker compose --env-file .env.http -f docker-compose.production.yml -f docker-compose.http.yml run --rm -e ITD_PASSWORD admin \
+  node dist/cli.js create-user --email player@example.com --name "Игрок"
+```
 
 ## Структура
 

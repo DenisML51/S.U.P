@@ -139,7 +139,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     status: 'booting',
     user: null,
     offline: false,
-    registrationEnabled: true,
+    registrationEnabled: false,
     sync: INITIAL_SYNC,
 
     boot() {

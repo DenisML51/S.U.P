@@ -1,6 +1,6 @@
 import { ErrorCode } from '@itd/schema';
 import { and, eq, sql } from 'drizzle-orm';
-import sharp from 'sharp';
+import sharp, { type OutputInfo } from 'sharp';
 import type { Database } from '../../db/client';
 import { assets } from '../../db/schema';
 import { AppError, notFound } from '../../lib/errors';
@@ -32,7 +32,7 @@ export class AssetsService {
 
   /** Normalises an uploaded image (orientation, size, WebP) and stores it for the user. */
   async upload(userId: string, input: Buffer): Promise<AssetDto> {
-    let image: { data: Buffer; info: sharp.OutputInfo };
+    let image: { data: Buffer; info: OutputInfo };
     try {
       image = await sharp(input, { failOn: 'error', limitInputPixels: 64_000_000 })
         .rotate()

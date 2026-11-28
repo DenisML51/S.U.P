@@ -17,11 +17,12 @@ const EnvSchema = z
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(15 * 60),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
-    /** Defaults to true in production; set to false only for plain-HTTP local setups. */
+    /** Defaults to true in production. */
     COOKIE_SECURE: booleanFlag.optional(),
+    ALLOW_INSECURE_HTTP: booleanFlag.default(false),
 
     /** Allow self-service sign-up. When off, accounts are created with the `create-user` CLI. */
-    REGISTRATION_ENABLED: booleanFlag.default(true),
+    REGISTRATION_ENABLED: booleanFlag.default(false),
     RATE_LIMIT_ENABLED: booleanFlag.default(true),
     /**
      * Proxies in front of the API whose X-Forwarded-* headers are trusted: a hop count (`1` for the
@@ -35,6 +36,19 @@ const EnvSchema = z
       .default(false),
     /** Comma-separated origins allowed to call the API cross-origin. Not needed behind the web proxy. */
     CORS_ORIGINS: z.string().optional(),
+  })
+  .superRefine((env, context) => {
+    if (env.NODE_ENV !== 'production') return;
+    for (const [key, invalid] of [
+      ['REGISTRATION_ENABLED', env.REGISTRATION_ENABLED],
+      ['COOKIE_SECURE', env.COOKIE_SECURE === false && !env.ALLOW_INSECURE_HTTP],
+      ['ALLOW_INSECURE_HTTP', env.ALLOW_INSECURE_HTTP && (env.COOKIE_SECURE !== false || env.TRUST_PROXY !== 1)],
+      ['RATE_LIMIT_ENABLED', !env.RATE_LIMIT_ENABLED],
+      ['TRUST_PROXY', env.TRUST_PROXY === true],
+      ['JWT_SECRET', env.JWT_SECRET === 'change-me-to-a-long-random-string-of-48-chars'],
+    ] as const) {
+      if (invalid) context.addIssue({ code: 'custom', path: [key], message: 'Unsafe production configuration' });
+    }
   })
   .transform((env) => ({
     ...env,

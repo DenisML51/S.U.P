@@ -27,7 +27,7 @@ export const assetRoutes: FastifyPluginAsyncZod<AssetRoutesOptions> = async (app
 
   app.post(
     '/assets',
-    { preHandler: authenticate(auth), bodyLimit: UPLOAD_LIMIT_BYTES, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    { onRequest: authenticate(auth), bodyLimit: UPLOAD_LIMIT_BYTES, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
     async (request, reply) => {
       if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
         throw new AppError(415, ErrorCode.validation, 'Ожидается изображение (JPEG, PNG, WebP, GIF или AVIF)');

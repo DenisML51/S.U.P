@@ -14,6 +14,7 @@ export const testConfig = (overrides: Record<string, string> = {}) =>
     NODE_ENV: 'test',
     LOG_LEVEL: 'silent',
     RATE_LIMIT_ENABLED: 'false',
+    REGISTRATION_ENABLED: 'true',
     DATABASE_URL: TEST_DATABASE_URL,
     JWT_SECRET: 'test-secret-test-secret-test-secret-test-secret',
     ...overrides,

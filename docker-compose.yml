@@ -28,11 +28,11 @@ services:
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://${POSTGRES_USER:-itd}:${POSTGRES_PASSWORD:-itd}@postgres:5432/${POSTGRES_DB:-into_the_dark}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 characters)}
-      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
       # Secure cookies need HTTPS. Plain http://localhost works either way; set true behind TLS.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # Proxies in front of the API: 1 is the web container's nginx. Put a TLS proxy in front of
@@ -54,7 +54,7 @@ services:
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
     ports:
-      - '${WEB_PORT:-3000}:8080'
+      - '127.0.0.1:${WEB_PORT:-3000}:8080'
     depends_on:
       api:
         condition: service_healthy

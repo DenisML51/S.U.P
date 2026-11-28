@@ -14,7 +14,7 @@ const BEARER = /^Bearer\s+(.+)$/i;
 export const bearerToken = (request: FastifyRequest): string | null =>
   request.headers.authorization?.match(BEARER)?.[1] ?? null;
 
-/** preHandler for routes that require a signed-in user. */
+/** Request hook for routes that require a signed-in user. */
 export const authenticate =
   (auth: AuthService) =>
   async (request: FastifyRequest): Promise<void> => {

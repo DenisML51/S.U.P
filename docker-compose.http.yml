@@ -1,0 +1,12 @@
+name: into-the-dark-http
+
+services:
+  api:
+    environment:
+      ALLOW_INSECURE_HTTP: 'true'
+      COOKIE_SECURE: 'false'
+      TRUST_PROXY: '1'
+
+  web:
+    ports: !override
+      - '0.0.0.0:${WEB_PORT:-3000}:8080'

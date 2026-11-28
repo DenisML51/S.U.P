@@ -1,6 +1,7 @@
 import { buildApp, createServices } from './app';
 import { loadConfig } from './config';
 import { connectDatabase, runMigrations } from './db/client';
+import { verifyProductionDatabaseRole } from './db/production';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 const ASSET_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -8,7 +9,8 @@ const ASSET_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 async function main() {
   const config = loadConfig();
   const database = connectDatabase(config.DATABASE_URL, config.DATABASE_POOL_SIZE);
-  await runMigrations(database.db);
+  if (config.NODE_ENV === 'production') await verifyProductionDatabaseRole(database);
+  else await runMigrations(database.db);
 
   const services = createServices(config, database);
   const app = await buildApp(config, database, services);
