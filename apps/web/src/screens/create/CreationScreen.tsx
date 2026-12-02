@@ -384,7 +384,7 @@ export const CreationScreen: React.FC<{
       <motion.div
         key={step.id}
         custom={direction}
-        className={cx('min-h-0', step.stage ? 'w-full' : 'h-full')}
+        className={cx(step.stage ? 'min-h-0 w-full' : 'flex flex-1 flex-col pb-12 max-sm:pb-10')}
         style={{ transformPerspective: 1400 }}
         variants={PAGE_TURN}
         initial="enter"
@@ -617,7 +617,7 @@ export const CreationScreen: React.FC<{
               {/* Keyed by the step: each step opens at its top, not where the last one was scrolled. */}
               <div
                 key={step.id}
-                className="ui-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-12 pt-5 max-sm:px-4 max-sm:pb-10 max-sm:pt-4"
+                className="ui-scroll flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-5 max-sm:px-4 max-sm:pt-4"
                 data-creation-panel
               >
                 {content}

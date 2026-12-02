@@ -194,7 +194,7 @@ export const ClassStep: React.FC<{ creation: DndCreation }> = ({ creation }) => 
   // Until a class is chosen the cards stand in the middle of the panel; the choice lifts them to its
   // top, and what the class is comes in under them.
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="flex flex-1 flex-col">
       {!chosen && <div className="flex-1" aria-hidden />}
       <motion.div layout="position" transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
         <ClassCarousel value={creation.classId ?? ''} onChange={creation.setClass} onClear={creation.clearClass} />
