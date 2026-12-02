@@ -50,6 +50,9 @@ export const MapMarksPanel: React.FC<{
   activeToolId: string | null;
   draft: MarkToolDraft;
   selectedMark: MapMarkDto | null;
+  /** Number of creatures caught inside the selected shape mark, and handler to open MassDamageDialog. */
+  hitCount?: number;
+  onMassDamage?: () => void;
   onSelectTool: (toolId: string | null, nextDraft?: Partial<MarkToolDraft>) => void;
   onDraftChange: (patch: Partial<MarkToolDraft>) => void;
   onSelectMark: (markId: string | null) => void;
@@ -59,6 +62,8 @@ export const MapMarksPanel: React.FC<{
   activeToolId,
   draft,
   selectedMark,
+  hitCount = 0,
+  onMassDamage,
   onSelectTool,
   onDraftChange,
   onSelectMark,
@@ -231,7 +236,13 @@ export const MapMarksPanel: React.FC<{
       )}
 
       {selectedMark && (
-        <MarkInspector partyId={partyId} mark={selectedMark} onRemoved={() => onSelectMark(null)} />
+        <MarkInspector
+          partyId={partyId}
+          mark={selectedMark}
+          hitCount={selectedMark.kind === 'shape' ? hitCount : 0}
+          onMassDamage={selectedMark.kind === 'shape' ? onMassDamage : undefined}
+          onRemoved={() => onSelectMark(null)}
+        />
       )}
 
       <section className="flex flex-col gap-1.5 border-t border-line/50 pt-3">
@@ -279,8 +290,10 @@ export const MapMarksPanel: React.FC<{
 const MarkInspector: React.FC<{
   partyId: string;
   mark: MapMarkDto;
+  hitCount: number;
+  onMassDamage?: () => void;
   onRemoved: () => void;
-}> = ({ partyId, mark, onRemoved }) => {
+}> = ({ partyId, mark, hitCount, onMassDamage, onRemoved }) => {
   const updateMark = useMapStore((s) => s.updateMark);
   const removeMark = useMapStore((s) => s.removeMark);
   const [note, setNote] = useState(mark.note);
@@ -325,6 +338,17 @@ const MarkInspector: React.FC<{
             />
           )}
         </Field>
+      )}
+
+      {mark.kind === 'shape' && (
+        <div className="flex items-center justify-between gap-2 rounded border border-line/60 bg-surface/60 px-2.5 py-2 text-xs">
+          <span className="text-ink-muted">Задето в области: {hitCount}</span>
+          {onMassDamage && (
+            <Button size="sm" variant="danger" onClick={onMassDamage}>
+              Массовый урон
+            </Button>
+          )}
+        </div>
       )}
 
       <Switch

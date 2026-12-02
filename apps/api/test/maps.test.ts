@@ -303,9 +303,18 @@ describe('map tokens and transfer', () => {
     expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 4 })).statusCode).toBe(403);
     expect((await call(app, master, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 4 })).statusCode).toBe(200);
 
-    // Advance turn to hero -> player can move.
+    // Advance turn to hero -> player can move within speed (30 ft = 6 cells), blocked beyond it, resets next round.
     expect((await call(app, master, 'POST', `/parties/${partyId}/combat/next`, { from: npcComb.id })).statusCode).toBe(204);
-    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 5, y: 4 })).statusCode).toBe(200);
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 9, y: 4 })).statusCode).toBe(200); // 5 cells = 25 ft
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 11, y: 4 })).statusCode).toBe(409); // +10 ft > 30 ft
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 10, y: 4 })).statusCode).toBe(200); // +5 ft = 30 ft exact
+    const afterWalk = (await call(app, master, 'GET', `/parties/${partyId}`)).json<PartyDto>();
+    expect(afterWalk.combat!.combatants.find((c) => c.id === heroComb.id)!.moved).toBe(30);
+    // Next round resets moved to 0.
+    await call(app, master, 'POST', `/parties/${partyId}/combat/next`, { from: heroComb.id });
+    await call(app, master, 'POST', `/parties/${partyId}/combat/next`, { from: npcComb.id });
+    const nextRound = (await call(app, master, 'GET', `/parties/${partyId}`)).json<PartyDto>();
+    expect(nextRound.combat!.combatants.find((c) => c.id === heroComb.id)!.moved).toBe(0);
   });
 
   it('transfers a group to entry preserving relative offsets and copies props on duplicate', async () => {

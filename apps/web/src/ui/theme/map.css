@@ -1123,3 +1123,23 @@
   background: rgb(var(--c-frame-bright));
   border: 1.5px solid rgb(var(--c-bg));
 }
+
+.ui-board__range {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+.ui-board__range circle {
+  fill: rgb(var(--c-frame-bright) / 0.08);
+  stroke: rgb(var(--c-frame-bright) / 0.7);
+  stroke-width: 2;
+  stroke-dasharray: 8 6;
+}
+
+.ui-token--hit .ui-token__disc {
+  box-shadow:
+    0 0 0 2.5px rgb(var(--c-danger)),
+    0 0 16px rgb(var(--c-danger) / 0.75);
+}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { create } from 'zustand';
+import { tokensInShape } from '@itd/game-logic';
 import {
   MAP_LIMITS,
   mapCells,
@@ -20,7 +21,9 @@ import { GameIcon } from '../../ui/GameIcon';
 import { IconPrev, IconSettings } from '../../ui/icons';
 import { Button, Field, IconButton, Input, SectionTitle, Tabs } from '../../ui/primitives';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
+import { MassDamageDialog } from '../party/MassDamageDialog';
 import { NpcDialog } from '../party/NpcDialog';
+import { StartCombatDialog } from '../party/StartCombatDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard, type BoardMarkTool } from './MapBoard';
@@ -119,9 +122,24 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [activeMarkToolId, setActiveMarkToolId] = useState<string | null>(null);
   const [markDraft, setMarkDraft] = useState<MarkToolDraft>(DEFAULT_MARK_DRAFT);
   const [selectedMarkId, setSelectedMarkId] = useState<string | null>(null);
+  const [startCombatOpen, setStartCombatOpen] = useState(false);
+  const [massDamageNpcs, setMassDamageNpcs] = useState<string[] | null>(null);
+  const [followTurn, setFollowTurn] = useState(false);
   const newFile = useRef<HTMLInputElement>(null);
 
   const open = maps?.find((m) => m.id === openId) ?? maps?.[0] ?? null;
+
+  // Optional camera follow on active combat turn.
+  const activeCombatantId = party.combat?.phase === 'active' ? party.combat.currentCombatantId : null;
+  useEffect(() => {
+    if (!followTurn || !activeCombatantId || !party.combat || !open) return;
+    const combatant = party.combat.combatants.find((c) => c.id === activeCombatantId);
+    if (!combatant) return;
+    const tok = open.tokens.find((t) =>
+      combatant.kind === 'hero' ? t.kind === 'hero' && t.heroId === combatant.refId : t.kind === 'npc' && t.npcId === combatant.refId,
+    );
+    if (tok) setFocus({ tokenId: tok.id, nonce: Date.now() });
+  }, [followTurn, activeCombatantId, party.combat, open]);
 
   // Clear selection when switching maps.
   useEffect(() => {
@@ -228,6 +246,32 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     [open, selectedMarkId],
   );
 
+  // Tokens caught inside the selected shape template (for AoE highlighting & MassDamageDialog).
+  const hitTokenIds = useMemo(() => {
+    if (!open || !selectedMark || selectedMark.kind !== 'shape' || !('shape' in selectedMark.data)) return [];
+    const creatures = open.tokens.filter((t) => t.kind !== 'prop');
+    return tokensInShape(
+      creatures,
+      {
+        shape: selectedMark.data.shape,
+        x: selectedMark.x,
+        y: selectedMark.y,
+        dx: selectedMark.data.dx,
+        dy: selectedMark.data.dy,
+        strokeWidth: selectedMark.data.strokeWidth,
+      },
+      open.grid,
+    );
+  }, [open, selectedMark]);
+
+  const hitCombatNpcIds = useMemo(() => {
+    if (!open || !party.combat || hitTokenIds.length === 0) return [];
+    const inFight = new Set(party.combat.combatants.filter((c) => c.kind === 'npc').map((c) => c.refId));
+    return open.tokens
+      .filter((t) => hitTokenIds.includes(t.id) && t.kind === 'npc' && t.npcId && inFight.has(t.npcId))
+      .map((t) => t.npcId!);
+  }, [open, party.combat, hitTokenIds]);
+
   const activeMarkTool: BoardMarkTool | null = activeMarkToolId
     ? {
         kind: markDraft.kind,
@@ -253,6 +297,21 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         )}
         {open && (
           <>
+            {party.sessionStartedAt && !party.combat && (
+              <Button size="sm" variant="primary" onClick={() => setStartCombatOpen(true)}>
+                Начать бой
+              </Button>
+            )}
+            {party.combat && (
+              <Button
+                size="sm"
+                variant={followTurn ? 'primary' : 'ghost'}
+                onClick={() => setFollowTurn((v) => !v)}
+                title="Камера следует за тем, чей ход"
+              >
+                За ходом
+              </Button>
+            )}
             <Button
               size="sm"
               variant={selectBox ? 'primary' : 'ghost'}
@@ -324,6 +383,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onDropItem={onDropItem}
             markTool={activeMarkTool}
             selectedMarkId={selectedMarkId}
+            highlightedIds={hitTokenIds}
             onMarkClick={(mark) => {
               setSelectedMarkId(mark.id);
               setPanelTab('marks');
@@ -431,6 +491,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 activeToolId={activeMarkToolId}
                 draft={markDraft}
                 selectedMark={selectedMark}
+                hitCount={hitTokenIds.length}
+                onMassDamage={hitCombatNpcIds.length > 0 ? () => setMassDamageNpcs(hitCombatNpcIds) : undefined}
                 onSelectTool={(toolId, next) => {
                   setSelectBox(false);
                   setActiveMarkToolId(toolId);
@@ -482,6 +544,22 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
           onClose={() => setNpcDialog(null)}
         />
       )}
+      {startCombatOpen && open && (
+        <StartCombatDialog
+          open
+          party={party}
+          map={open}
+          onClose={() => setStartCombatOpen(false)}
+        />
+      )}
+      {massDamageNpcs && (
+        <MassDamageDialog
+          open
+          party={party}
+          initialNpcIds={massDamageNpcs}
+          onClose={() => setMassDamageNpcs(null)}
+        />
+      )}
       {title && (
         <LocationTitle
           key={title.nonce}
@@ -528,6 +606,7 @@ const MapCanvas: React.FC<{
   onDropItem: (payload: string, cell: MapCell) => void;
   markTool: BoardMarkTool | null;
   selectedMarkId: string | null;
+  highlightedIds: readonly string[];
   onMarkClick: (mark: { id: string }) => void;
   onPlaceMarkAt: (at: { x: number; y: number }) => void;
   onDrawComplete: (points: { x: number; y: number }[]) => void;
@@ -545,6 +624,7 @@ const MapCanvas: React.FC<{
   onDropItem,
   markTool,
   selectedMarkId,
+  highlightedIds,
   onMarkClick,
   onPlaceMarkAt,
   onDrawComplete,
@@ -639,6 +719,7 @@ const MapCanvas: React.FC<{
         onPing={(at) => void ping(party.id, map.id, at)}
         markTool={markTool}
         selectedMarkId={selectedMarkId}
+        highlightedIds={highlightedIds}
         onMarkClick={onMarkClick}
         onRemoveMark={(markId) => void removeMark(party.id, markId)}
         onMoveMark={(markId, to) => void updateMark(party.id, markId, to)}

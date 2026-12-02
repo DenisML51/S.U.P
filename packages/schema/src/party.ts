@@ -252,7 +252,10 @@ const ParticipantsSchema = z.object({
 });
 
 /** Who enters the fight; everyone rolls initiative before the first round. */
-export const StartCombatRequestSchema = ParticipantsSchema.refine(
+export const StartCombatRequestSchema = ParticipantsSchema.extend({
+  /** Map the fight takes place on, if any. */
+  mapId: z.uuid().nullable().optional(),
+}).refine(
   (value) => value.heroIds.length + value.npcIds.length > 0,
   'В бою должен быть хотя бы один участник',
 );
@@ -372,6 +375,8 @@ export interface CombatantDto {
   controlled: boolean;
   /** Hit points, armour and what weighs on it, when the viewer may see them. */
   vitals: CombatantVitalsDto | null;
+  /** Feet moved during the current turn (resets when the turn advances). */
+  moved: number;
 }
 
 export interface CombatantVitalsDto {
@@ -390,6 +395,8 @@ export interface CombatDto {
   phase: CombatPhase;
   round: number;
   currentCombatantId: string | null;
+  /** Map the fight is bound to, if started on a map. */
+  mapId: string | null;
   /** In turn order: highest initiative first, those still to roll at the end. */
   combatants: CombatantDto[];
   startedAt: string;

@@ -157,6 +157,10 @@ export const MapBoard: React.FC<{
   onPlaceMarkAt?: (at: { x: number; y: number }) => void;
   onDrawComplete?: (points: { x: number; y: number }[]) => void;
   onShapeComplete?: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }) => void;
+  /** Token IDs highlighted as caught inside a selected area template. */
+  highlightedIds?: readonly string[];
+  /** Weapon or spell reach/range ring drawn around a token while hovering a hotbar slot. */
+  rangeRing?: { x: number; y: number; size: number; feet: number } | null;
   /** Bumped to fly the camera to a token. */
   focus?: { tokenId: string; nonce: number } | null;
   /** A click on the map (not a drag): the cell under it, if it is on the grid. */
@@ -191,6 +195,8 @@ export const MapBoard: React.FC<{
   onPlaceMarkAt,
   onDrawComplete,
   onShapeComplete,
+  highlightedIds = [],
+  rangeRing = null,
   focus,
   onCellClick,
   children,
@@ -694,6 +700,15 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
+        {rangeRing && rangeRing.feet > 0 && (
+          <svg className="ui-board__range" width={width} height={height} aria-hidden>
+            <circle
+              cx={grid.offsetX + (rangeRing.x + rangeRing.size / 2) * grid.cell}
+              cy={grid.offsetY + (rangeRing.y + rangeRing.size / 2) * grid.cell}
+              r={(rangeRing.feet / Math.max(1, grid.feetPerCell) + rangeRing.size / 2) * grid.cell}
+            />
+          </svg>
+        )}
         {children}
         {path && path.length > 1 && (
           <svg className="ui-board__path" data-ok={ok ? '' : undefined} width={width} height={height}>
@@ -964,7 +979,9 @@ export const MapBoard: React.FC<{
                 selected={selectedList.includes(id)}
                 dragging={isDragged}
                 carried={isDragged && !!dragged?.overMap}
-                className={movable ? 'ui-token--movable' : undefined}
+                className={
+                  [movable && 'ui-token--movable', highlightedIds.includes(id) && 'ui-token--hit'].filter(Boolean).join(' ') || undefined
+                }
                 style={{ transform: `translate(${left * camera.zoom}px, ${top * camera.zoom}px)` }}
                 onPointerDown={onTokenDown(token)}
               />

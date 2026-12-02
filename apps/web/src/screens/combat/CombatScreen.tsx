@@ -87,9 +87,12 @@ const CombatLog: React.FC<{ character: Character }> = ({ character }) => {
 const CombatHud: React.FC<{
   character: Character;
   hasMap: boolean;
+  followTurn: boolean;
+  onToggleFollowTurn: () => void;
   onFocusHero: () => void;
+  onHoverRange: (feet: number | null) => void;
   onOpenSettings: () => void;
-}> = ({ character, hasMap, onFocusHero, onOpenSettings }) => {
+}> = ({ character, hasMap, followTurn, onToggleFollowTurn, onFocusHero, onHoverRange, onOpenSettings }) => {
   const setViewMode = useCharacterStore((s) => s.setViewMode);
   const goToCharacterList = useCharacterStore((s) => s.goToCharacterList);
   const go = useNavStore((s) => s.go);
@@ -197,7 +200,7 @@ const CombatHud: React.FC<{
   );
   const hotbar = (
     <div className={locked ? 'ui-turn-locked' : undefined}>
-      <Hotbar character={character} inCombat={inCombat} />
+      <Hotbar character={character} inCombat={inCombat} onHoverRange={hasMap ? onHoverRange : undefined} />
     </div>
   );
 
@@ -241,6 +244,16 @@ const CombatHud: React.FC<{
         <div className="pointer-events-auto absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
         <div className="pointer-events-auto ml-auto flex items-center gap-1">
           <SyncStatus className="mr-2" />
+          {hasMap && inCombat && (
+            <Button
+              size="sm"
+              variant={followTurn ? 'primary' : 'ghost'}
+              onClick={onToggleFollowTurn}
+              title="Камера следует за тем, чей ход"
+            >
+              За ходом
+            </Button>
+          )}
           {hasMap && (
             <IconButton label="К моему герою" onClick={onFocusHero}>
               <GameIcon name="compass" kind="item" size={20} />
@@ -392,6 +405,8 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
   const userId = useSessionStore((s) => s.user?.id);
   const desktop = useAtLeast('desktop');
   const [focusNonce, setFocusNonce] = useState(0);
+  const [rangeFeet, setRangeFeet] = useState<number | null>(null);
+  const [followTurn, setFollowTurn] = useState(false);
   // While the party's table is open (a session or a fight running) the fight is in the party's world,
   // whatever the hero's own setting; between sessions the hero is on their own, in their own world.
   const { party, listed, atTable } = useTableOfCharacter(character?.id);
@@ -423,10 +438,13 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
         {heroPlacement && party ? (
           <PlayerMapBackdrop
             party={party}
+            character={character}
             map={heroPlacement.map}
             heroTokenId={heroPlacement.token.id}
             userId={userId}
             focusNonce={focusNonce}
+            rangeFeet={rangeFeet}
+            followTurn={followTurn}
           />
         ) : (
           /* The setting's atmosphere (a world's own scenery) behind the bar, not the hero's art. */
@@ -435,7 +453,10 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
         <CombatHud
           character={character}
           hasMap={heroPlacement !== null}
+          followTurn={followTurn}
+          onToggleFollowTurn={() => setFollowTurn((v) => !v)}
           onFocusHero={() => setFocusNonce(Date.now())}
+          onHoverRange={setRangeFeet}
           onOpenSettings={onOpenSettings}
         />
         <SheetDialogHost />

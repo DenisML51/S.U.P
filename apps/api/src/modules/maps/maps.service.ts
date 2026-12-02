@@ -1,4 +1,4 @@
-import { canStand, footprintInside, straightPath } from '@itd/game-logic';
+import { canStand, cellSteps, footprintInside, straightPath, turnSpeedFeet } from '@itd/game-logic';
 import {
   DEFAULT_MAP_GRID,
   DrawingMarkDataSchema,
@@ -7,6 +7,7 @@ import {
   MAP_LIMITS,
   ShapeMarkDataSchema,
   mapCells,
+  migrateCharacter,
   type CreateMapRequestSchema,
   type CreateMarkRequestSchema,
   type MapCell,
@@ -28,6 +29,7 @@ import type { z } from 'zod';
 import type { Database, Transaction } from '../../db/client';
 import {
   assets,
+  characters,
   mapMarks,
   mapTokens,
   parties,
@@ -617,7 +619,7 @@ export class MapsService {
    * their own visible hero, onto free cells, and during a fight only on their own turn.
    */
   async moveToken(userId: string, partyId: string, tokenId: string, input: MoveToken): Promise<MapTokenDto> {
-    const { dto, audience, path } = await this.access.change(
+    const { dto, audience, path, combatUpdated } = await this.access.change(
       userId,
       partyId,
       'member',
@@ -635,18 +637,19 @@ export class MapsService {
         if (!footprintInside({ x: input.x, y: input.y, size: token.size }, columns, rows))
           throw validationError('Фишка выходит за пределы сетки');
 
-        let heroRow: { userId: string; hidden: boolean } | undefined;
+        let heroRow: { userId: string; characterId: string; hidden: boolean } | undefined;
         if (token.heroId) {
           const [hero] = await tx
-            .select({ userId: partyHeroes.userId, hidden: partyHeroes.hidden })
+            .select({ userId: partyHeroes.userId, characterId: partyHeroes.characterId, hidden: partyHeroes.hidden })
             .from(partyHeroes)
             .where(eq(partyHeroes.id, token.heroId));
           heroRow = hero;
         }
         const isSecret = token.hidden || Boolean(heroRow?.hidden);
+        let combatUpdated = false;
 
         if (role !== 'master') {
-          if (token.kind !== 'hero' || isSecret || heroRow?.userId !== userId)
+          if (token.kind !== 'hero' || isSecret || !heroRow || heroRow.userId !== userId)
             throw forbidden('Можно двигать только своего героя');
 
           const [combat] = await tx.select().from(partyCombats).where(eq(partyCombats.partyId, partyId));
@@ -654,10 +657,28 @@ export class MapsService {
             if (combat.phase !== 'active' || !combat.currentCombatantId)
               throw forbidden('В бою можно двигаться только в свой ход');
             const [current] = await tx
-              .select({ heroId: partyCombatants.heroId })
+              .select({ id: partyCombatants.id, heroId: partyCombatants.heroId, moved: partyCombatants.moved })
               .from(partyCombatants)
               .where(eq(partyCombatants.id, combat.currentCombatantId));
-            if (current?.heroId !== token.heroId) throw forbidden('В бою можно двигаться только в свой ход');
+            if (!current || current.heroId !== token.heroId) throw forbidden('В бою можно двигаться только в свой ход');
+
+            // Deduct walked feet from the hero's turn speed (D&D feet or CoC MOV).
+            const stepFeet = cellSteps({ x: token.x, y: token.y }, { x: input.x, y: input.y }) * map.grid.feetPerCell;
+            if (stepFeet > 0) {
+              const [sheetRow] = await tx
+                .select({ data: characters.data })
+                .from(characters)
+                .where(and(eq(characters.userId, heroRow.userId), eq(characters.id, heroRow.characterId)));
+              const maxFeet = sheetRow ? turnSpeedFeet(migrateCharacter(sheetRow.data), map.grid) : 30;
+              if (current.moved + stepFeet > maxFeet) {
+                throw conflictError(`Недостаточно скорости в этом ходу (осталось ${Math.max(0, maxFeet - current.moved)} фт)`);
+              }
+              await tx
+                .update(partyCombatants)
+                .set({ moved: current.moved + stepFeet })
+                .where(eq(partyCombatants.id, current.id));
+              combatUpdated = true;
+            }
           }
 
           // Visible tokens on the same map block the cell; hidden tokens stay invisible to players.
@@ -686,7 +707,7 @@ export class MapsService {
         const notify = isSecret
           ? members.filter((m) => m.role === 'master').map((m) => m.userId)
           : members.map((m) => m.userId);
-        return { dto: tokenDto(updated!), audience: notify, path: walk };
+        return { dto: tokenDto(updated!), audience: notify, path: walk, combatUpdated };
       },
       { event: 'none' },
     );
@@ -700,6 +721,7 @@ export class MapsService {
       y: dto.y,
       path,
     });
+    if (combatUpdated) this.access.announce(partyId, audience);
     return dto;
   }
 

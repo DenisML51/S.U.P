@@ -362,6 +362,8 @@ export const partyCombats = pgTable('party_combats', {
    * hero seated mid-fight does not change them. `null`: a fight started before they were kept.
    */
   rules: text('rules'),
+  /** Map the fight is bound to, if any. */
+  mapId: uuid('map_id').references(() => partyMaps.id, { onDelete: 'set null' }),
 });
 
 /** One side of the fight: a party hero or an NPC, gone with them. */
@@ -375,6 +377,8 @@ export const partyCombatants = pgTable(
     heroId: uuid('hero_id').references(() => partyHeroes.id, { onDelete: 'cascade' }),
     npcId: uuid('npc_id').references(() => partyNpcs.id, { onDelete: 'cascade' }),
     initiative: integer('initiative'),
+    /** Feet spent walking in the current turn (reset on turn change). */
+    moved: integer('moved').notNull().default(0),
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

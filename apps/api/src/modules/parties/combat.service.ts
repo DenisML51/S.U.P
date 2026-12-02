@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { npcDexOrder } from '@itd/schema';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Transaction } from '../../db/client';
-import { partyCombatants, partyCombats, partyHeroes, partyNpcs } from '../../db/schema';
+import { partyCombatants, partyCombats, partyHeroes, partyMaps, partyNpcs } from '../../db/schema';
 import { conflictError, notFound, sessionClosed, validationError } from '../../lib/errors';
 import { masterOnly, type PartyAccess, type PartyContext } from './partyAccess';
 import { combatantsOf, combatRulesOf, D20_FIGHT, type CombatantEntry } from './parties.queries';
@@ -11,6 +11,7 @@ import { nextTurn, previousTurn } from './turnOrder';
 interface Participants {
   heroIds: string[];
   npcIds: string[];
+  mapId?: string | null;
 }
 
 const noFight = () => conflictError('Бой не идёт');
@@ -34,9 +35,18 @@ export class CombatService {
         .from(partyCombats)
         .where(eq(partyCombats.partyId, partyId));
       if (existing) throw conflictError('Бой уже идёт');
+      let mapId: string | null = null;
+      if (participants.mapId) {
+        const [map] = await tx
+          .select({ id: partyMaps.id })
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, participants.mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw validationError('Карта не найдена в этой партии');
+        mapId = map.id;
+      }
       // The fight keeps the rules it starts with: a hero seated later does not change them.
       const rules = (await combatRulesOf(tx, partyId)) ?? D20_FIGHT;
-      await tx.insert(partyCombats).values({ partyId, phase: 'initiative', rules });
+      await tx.insert(partyCombats).values({ partyId, phase: 'initiative', rules, mapId });
       await this.enlist(tx, partyId, participants);
     });
   }
@@ -125,6 +135,7 @@ export class CombatService {
       const combatants = await combatantsOf(tx, partyId);
       const first = nextTurn(combatants, null, downOf(combatants));
       if (!first) throw validationError('В бою никого нет');
+      await tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.partyId, partyId));
       await tx
         .update(partyCombats)
         .set({ phase: 'active', round: 1, currentCombatantId: first.next.id })
@@ -147,6 +158,9 @@ export class CombatService {
       if (!this.controls(context, current ? current.ownerId : null)) throw masterOnly();
 
       const turn = nextTurn(combatants, from, downOf(combatants));
+      if (turn?.next.id) {
+        await context.tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.id, turn.next.id));
+      }
       await context.tx
         .update(partyCombats)
         .set({ currentCombatantId: turn?.next.id ?? null, round: combat.round + (turn?.wrapped ? 1 : 0) })
@@ -168,6 +182,7 @@ export class CombatService {
       const turn = previousTurn(combatants, from, downOf(combatants));
       if (!turn) return;
       if (turn.wrapped && combat.round <= 1) throw conflictError('Это первый ход боя');
+      await tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.id, turn.previous.id));
       await tx
         .update(partyCombats)
         .set({ currentCombatantId: turn.previous.id, round: combat.round - (turn.wrapped ? 1 : 0) })

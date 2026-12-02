@@ -10,16 +10,22 @@ import { isCocFight } from './partyView';
  * One blow on several NPCs at once (a fireball over five goblins): tick who it reaches, mark those
  * who saved for half, then damage or heal them all. Heroes keep their own sheets.
  */
-export const MassDamageDialog: React.FC<{ open: boolean; party: PartyDto; onClose: () => void }> = ({
-  open,
-  party,
-  onClose,
-}) => {
+export const MassDamageDialog: React.FC<{
+  open: boolean;
+  party: PartyDto;
+  /** Pre-selected NPCs (e.g. caught inside an area template on the map). */
+  initialNpcIds?: string[];
+  onClose: () => void;
+}> = ({ open, party, initialNpcIds, onClose }) => {
   const updateNpc = usePartyStore((s) => s.updateNpc);
   const coc = isCocFight(party);
   const inFight = useMemo(() => new Set(party.combat?.combatants.map((c) => c.refId) ?? []), [party]);
   const npcs = (party.npcs ?? []).filter((npc) => inFight.has(npc.id));
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(npcs.filter((n) => n.disposition === 'hostile' && n.currentHP > 0).map((n) => n.id)));
+  const [picked, setPicked] = useState<Set<string>>(() =>
+    initialNpcIds
+      ? new Set(initialNpcIds.filter((id) => inFight.has(id)))
+      : new Set(npcs.filter((n) => n.disposition === 'hostile' && n.currentHP > 0).map((n) => n.id)),
+  );
   const [halved, setHalved] = useState<Set<string>>(new Set());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
