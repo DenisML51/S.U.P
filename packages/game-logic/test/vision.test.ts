@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeVisionLayers,
   computeVisibleCells,
   decodeBitmask,
   encodeBitmask,
@@ -56,6 +57,17 @@ describe('rules/vision', () => {
     const bright15 = computeVisibleCells({ x: 0, y: 0 }, 1, GRID, 10, 1, [], [], 'bright', 0, 15);
     expect(isCellSet(bright15, 3, 0, 10)).toBe(true);
     expect(isCellSet(bright15, 5, 0, 10)).toBe(false);
+  });
+
+  it('suppresses light and darkvision inside a darkness zone and leaves only 1 cell around hero', () => {
+    // Darkness circle centered at (250, 50) with 15 ft (300 px) radius covers cells 0..5.
+    const zone = { kind: 'darkness' as const, x: 250, y: 50, brightFeet: 15, dimFeet: 0 };
+    const layers = computeVisionLayers({ x: 2, y: 0 }, 1, GRID, 8, 1, [], [zone], 'bright', 120, 0);
+    expect(isCellSet(layers.darkness, 2, 0, 8)).toBe(true);
+    expect(isCellSet(layers.visible, 2, 0, 8)).toBe(true);
+    expect(isCellSet(layers.visible, 3, 0, 8)).toBe(true); // 1 cell adjacent
+    expect(isCellSet(layers.visible, 4, 0, 8)).toBe(false); // 2 cells away: pitch black!
+    expect(isCellSet(layers.bright, 2, 0, 8)).toBe(false); // never bright inside darkness
   });
 
   it('detects wall collisions along a movement path', () => {

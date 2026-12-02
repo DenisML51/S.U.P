@@ -94,7 +94,7 @@ export interface BoardTrigger {
 
 /** Active master fog-of-war tool on `MapBoard`. */
 export interface BoardFogTool {
-  kind: 'wall' | 'door' | 'light' | 'brush-reveal' | 'brush-hide';
+  kind: 'wall' | 'door' | 'light' | 'darkness' | 'brush-reveal' | 'brush-hide';
   snap?: boolean;
   brushSize?: number;
 }
@@ -128,6 +128,7 @@ type Gesture =
   | { kind: 'shape'; shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }
   | { kind: 'trigger-draw'; start: Cell; cur: Cell }
   | { kind: 'wall-draw'; wallKind: 'wall' | 'door'; x1: number; y1: number; x2: number; y2: number }
+  | { kind: 'darkness-draw'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'fog-brush'; mode: 'reveal' | 'hide'; cells: Map<string, Cell> }
   | { kind: 'mark-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
   | {
@@ -206,6 +207,7 @@ export const MapBoard: React.FC<{
   onToggleDoor?: (wallId: string) => void;
   onRemoveWall?: (wallId: string) => void;
   onPlaceLight?: (at: { x: number; y: number }) => void;
+  onPlaceDarkness?: (zone: { x: number; y: number; radiusFeet: number }) => void;
   onRemoveLight?: (lightId: string) => void;
   onBrushFog?: (cells: Cell[], mode: 'reveal' | 'hide') => void;
   onCancelFogTool?: () => void;
@@ -265,6 +267,7 @@ export const MapBoard: React.FC<{
   onToggleDoor,
   onRemoveWall,
   onPlaceLight,
+  onPlaceDarkness,
   onRemoveLight,
   onBrushFog,
   onCancelFogTool,
@@ -570,6 +573,12 @@ export const MapBoard: React.FC<{
         });
         return;
       }
+      if (fogTool.kind === 'darkness') {
+        const cx = Math.round(Math.max(0, Math.min(width, world.x)));
+        const cy = Math.round(Math.max(0, Math.min(height, world.y)));
+        setGesture({ kind: 'darkness-draw', cx, cy, rx: cx, ry: cy });
+        return;
+      }
       if (fogTool.kind === 'brush-reveal' || fogTool.kind === 'brush-hide') {
         const cells = new Map<string, Cell>();
         addBrushStamp(cells, cellAt(world.x, world.y), fogTool.brushSize ?? 1);
@@ -771,6 +780,12 @@ export const MapBoard: React.FC<{
       setGesture({ ...gesture, x2: pt.x, y2: pt.y });
       return;
     }
+    if (gesture.kind === 'darkness-draw') {
+      const rx = Math.round(Math.max(0, Math.min(width, world.x)));
+      const ry = Math.round(Math.max(0, Math.min(height, world.y)));
+      setGesture({ ...gesture, rx, ry });
+      return;
+    }
     if (gesture.kind === 'fog-brush') {
       const next = new Map(gesture.cells);
       addBrushStamp(next, cellAt(world.x, world.y), fogTool?.brushSize ?? 1);
@@ -839,6 +854,16 @@ export const MapBoard: React.FC<{
         });
       }
     }
+    if (gesture.kind === 'darkness-draw') {
+      const radiusPx = Math.hypot(gesture.rx - gesture.cx, gesture.ry - gesture.cy);
+      if (radiusPx >= grid.cell * 0.4) {
+        const radiusFeet = Math.max(
+          grid.feetPerCell,
+          Math.min(300, Math.round((radiusPx / grid.cell) * grid.feetPerCell)),
+        );
+        onPlaceDarkness?.({ x: gesture.cx, y: gesture.cy, radiusFeet });
+      }
+    }
     if (gesture.kind === 'fog-brush') {
       if (gesture.cells.size > 0) onBrushFog?.([...gesture.cells.values()], gesture.mode);
     }
@@ -889,6 +914,7 @@ export const MapBoard: React.FC<{
   const liveShape = gesture?.kind === 'shape' ? gesture : null;
   const liveTrigger = gesture?.kind === 'trigger-draw' ? gesture : null;
   const liveWall = gesture?.kind === 'wall-draw' ? gesture : null;
+  const liveDarkness = gesture?.kind === 'darkness-draw' ? gesture : null;
   const liveBrush = gesture?.kind === 'fog-brush' ? gesture : null;
   const wallColor = fog?.wallColor ?? '#d4a94e';
   const doorColor = fog?.doorColor ?? '#4fa3c7';
@@ -1015,12 +1041,46 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
-        {/* Master-only walls, doors, lights and fog brush strokes (never shown to players). */}
-        {viewer === 'master' && (walls.length > 0 || lights.length > 0 || liveWall || liveBrush) && (
+        {/* Master-only walls, doors, lights, darkness zones and fog brush strokes (never shown to players). */}
+        {viewer === 'master' && (walls.length > 0 || lights.length > 0 || liveWall || liveDarkness || liveBrush) && (
           <svg className="pointer-events-none absolute inset-0 z-[4]" width={width} height={height}>
             {lights.map((light) => {
               const pxPerFt = grid.cell / Math.max(1, grid.feetPerCell);
               const brightR = light.brightFeet * pxPerFt;
+              if (light.kind === 'darkness') {
+                return (
+                  <g key={light.id}>
+                    <circle
+                      cx={light.x}
+                      cy={light.y}
+                      r={brightR}
+                      fill="#07050f"
+                      fillOpacity={0.58}
+                      stroke="#8a7be0"
+                      strokeOpacity={0.85}
+                      strokeDasharray="8 6"
+                      strokeWidth={2.5}
+                    />
+                    <circle
+                      cx={light.x}
+                      cy={light.y}
+                      r={10}
+                      fill="#231c3d"
+                      stroke="#8a7be0"
+                      strokeWidth={2}
+                      style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                      onContextMenu={(e) => {
+                        if (!onRemoveLight) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onRemoveLight(light.id);
+                      }}
+                    >
+                      <title>Область тьмы ({light.brightFeet} фт) · ПКМ — удалить</title>
+                    </circle>
+                  </g>
+                );
+              }
               const totalR = (light.brightFeet + light.dimFeet) * pxPerFt;
               return (
                 <g key={light.id}>
@@ -1129,6 +1189,18 @@ export const MapBoard: React.FC<{
                 strokeWidth={5}
                 strokeLinecap="round"
                 strokeDasharray="6 6"
+              />
+            )}
+            {liveDarkness && (
+              <circle
+                cx={liveDarkness.cx}
+                cy={liveDarkness.cy}
+                r={Math.hypot(liveDarkness.rx - liveDarkness.cx, liveDarkness.ry - liveDarkness.cy)}
+                fill="#07050f"
+                fillOpacity={0.5}
+                stroke="#8a7be0"
+                strokeWidth={2.5}
+                strokeDasharray="8 6"
               />
             )}
             {liveBrush &&

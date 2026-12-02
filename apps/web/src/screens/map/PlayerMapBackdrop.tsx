@@ -158,7 +158,13 @@ export const PlayerMapBackdrop: React.FC<{
             }}
           >
             {map.fog.enabled && map.vision && (
-              <FogCanvas width={map.width} height={map.height} grid={map.grid} vision={map.vision} />
+              <FogCanvas
+                width={map.width}
+                height={map.height}
+                grid={map.grid}
+                vision={map.vision}
+                ambientLight={map.fog.ambientLight}
+              />
             )}
           </MapBoard>
         </motion.div>

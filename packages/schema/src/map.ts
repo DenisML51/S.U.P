@@ -127,6 +127,8 @@ export type MapWall = z.infer<typeof MapWallSchema>;
 
 export const MapLightSchema = z.object({
   id: z.string().min(1).max(64),
+  /** `'light'` illuminates; `'darkness'` creates a magical darkness circle (ignores explored memory & lights). */
+  kind: z.enum(['light', 'darkness']).default('light'),
   x: z.number().min(0).max(MAP_LIMITS.maxSide),
   y: z.number().min(0).max(MAP_LIMITS.maxSide),
   brightFeet: z.number().min(0).max(300),
@@ -147,6 +149,10 @@ export interface MapVisionDto {
   visible: string;
   /** Base64 bitmask of cells ever seen (or revealed by master brush). */
   explored: string;
+  /** Base64 bitmask of visible cells that are brightly lit (others are dim/dark). */
+  bright?: string;
+  /** Base64 bitmask of cells inside a master-placed magical darkness zone (ignores explored). */
+  darkness?: string;
   columns: number;
   rows: number;
 }

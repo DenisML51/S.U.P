@@ -3,7 +3,7 @@ import {
   bitmaskSize,
   canStand,
   cellSteps,
-  computeVisibleCells,
+  computeVisionLayers,
   encodeBitmask,
   footprintInside,
   heroDarkvisionFeet,
@@ -400,6 +400,8 @@ export class MapsService {
       const { columns, rows: mapRowsCount } = mapCells(row, row.grid);
       const byteLen = bitmaskSize(columns, mapRowsCount);
       let combinedVisible: Uint8Array = new Uint8Array(byteLen);
+      let combinedBright: Uint8Array = new Uint8Array(byteLen);
+      let combinedDarkness: Uint8Array = new Uint8Array(byteLen);
       let combinedExplored: Uint8Array = new Uint8Array(byteLen);
       const myTokensHere = myHeroTokens.filter((t) => t.mapId === row.id && t.heroId);
 
@@ -414,7 +416,7 @@ export class MapsService {
       for (const hTok of myTokensHere) {
         const heroId = hTok.heroId!;
         const dv = darkvisionByHero.get(heroId) ?? 0;
-        const vis = computeVisibleCells(
+        const layers = computeVisionLayers(
           { x: hTok.x, y: hTok.y },
           hTok.size,
           row.grid,
@@ -426,12 +428,14 @@ export class MapsService {
           dv,
           ambientRadiusFeet,
         );
-        combinedVisible = mergeBitmasks(combinedVisible, vis);
+        combinedVisible = mergeBitmasks(combinedVisible, layers.visible);
+        combinedBright = mergeBitmasks(combinedBright, layers.bright);
+        combinedDarkness = mergeBitmasks(combinedDarkness, layers.darkness);
 
         const prevRaw = exploredByKey.get(`${row.id}:${heroId}`);
         const prev = new Uint8Array(byteLen);
         if (prevRaw) prev.set(prevRaw.subarray(0, byteLen));
-        const nextExplored = mergeBitmasks(prev, vis);
+        const nextExplored = mergeBitmasks(prev, layers.visible);
         combinedExplored = mergeBitmasks(combinedExplored, nextExplored);
 
         if (!prevRaw || !bytesEqual(prev, nextExplored)) {
@@ -454,13 +458,15 @@ export class MapsService {
         )
         .map((t) => tokenDto(t, t.npcId ? npcViewById.get(t.npcId) : undefined));
 
-      // Marks are visible if their cell is visible or already explored.
+      // Marks are visible if their cell is visible, or explored outside magical darkness.
       const filteredMarks = mapMarksRaw
         .filter((m) => {
           const cx = Math.floor((m.x - row.grid.offsetX) / row.grid.cell);
           const cy = Math.floor((m.y - row.grid.offsetY) / row.grid.cell);
           if (cx < 0 || cy < 0 || cx >= columns || cy >= mapRowsCount) return true;
-          return isCellSet(combinedVisible, cx, cy, columns) || isCellSet(combinedExplored, cx, cy, columns);
+          if (isCellSet(combinedVisible, cx, cy, columns)) return true;
+          if (isCellSet(combinedDarkness, cx, cy, columns)) return false;
+          return isCellSet(combinedExplored, cx, cy, columns);
         })
         .map(markDto);
 
@@ -470,6 +476,8 @@ export class MapsService {
           vision: {
             visible: encodeBitmask(combinedVisible),
             explored: encodeBitmask(combinedExplored),
+            bright: encodeBitmask(combinedBright),
+            darkness: encodeBitmask(combinedDarkness),
             columns,
             rows: mapRowsCount,
           },

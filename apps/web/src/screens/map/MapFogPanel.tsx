@@ -226,6 +226,13 @@ export const MapFogPanel: React.FC<{
           </Button>
           <Button
             size="sm"
+            variant={activeTool?.kind === 'darkness' ? 'primary' : 'ghost'}
+            onClick={() => toggleTool('darkness')}
+          >
+            Область тьмы
+          </Button>
+          <Button
+            size="sm"
             variant={activeTool?.kind === 'brush-reveal' ? 'primary' : 'ghost'}
             onClick={() => toggleTool('brush-reveal')}
           >
@@ -234,12 +241,17 @@ export const MapFogPanel: React.FC<{
           <Button
             size="sm"
             variant={activeTool?.kind === 'brush-hide' ? 'primary' : 'ghost'}
-            className="col-span-2"
             onClick={() => toggleTool('brush-hide')}
           >
             Скрыть кистью
           </Button>
         </div>
+
+        {activeTool?.kind === 'darkness' && (
+          <p className="text-xs text-ink-faint">
+            Потяните от центра на карте, чтобы задать круг полной тьмы. Внутри него исследование не учитывается и видно лишь на 1 клетку вокруг героя.
+          </p>
+        )}
 
         {(activeTool?.kind === 'wall' || activeTool?.kind === 'door') && (
           <Switch

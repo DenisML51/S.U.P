@@ -640,11 +640,28 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 ...open.lights,
                 {
                   id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  kind: 'light' as const,
                   x: at.x,
                   y: at.y,
                   brightFeet: lightDraft.brightFeet,
                   dimFeet: lightDraft.dimFeet,
                   color: lightDraft.color,
+                },
+              ];
+              void store.update(party.id, open.id, { lights: next });
+            }}
+            onPlaceDarkness={(zone) => {
+              if (!open) return;
+              const next = [
+                ...open.lights,
+                {
+                  id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  kind: 'darkness' as const,
+                  x: zone.x,
+                  y: zone.y,
+                  brightFeet: zone.radiusFeet,
+                  dimFeet: 0,
+                  color: '#8a7be0',
                 },
               ];
               void store.update(party.id, open.id, { lights: next });
@@ -1008,6 +1025,7 @@ const MapCanvas: React.FC<{
   onToggleDoor: (wallId: string) => void;
   onRemoveWall: (wallId: string) => void;
   onPlaceLight: (at: { x: number; y: number }) => void;
+  onPlaceDarkness: (zone: { x: number; y: number; radiusFeet: number }) => void;
   onRemoveLight: (lightId: string) => void;
   onBrushFog: (cells: MapCell[], mode: 'reveal' | 'hide') => void;
   onCancelFogTool: () => void;
@@ -1043,6 +1061,7 @@ const MapCanvas: React.FC<{
   onToggleDoor,
   onRemoveWall,
   onPlaceLight,
+  onPlaceDarkness,
   onRemoveLight,
   onBrushFog,
   onCancelFogTool,
@@ -1168,6 +1187,7 @@ const MapCanvas: React.FC<{
         onToggleDoor={onToggleDoor}
         onRemoveWall={onRemoveWall}
         onPlaceLight={onPlaceLight}
+        onPlaceDarkness={onPlaceDarkness}
         onRemoveLight={onRemoveLight}
         onBrushFog={onBrushFog}
         onCancelFogTool={onCancelFogTool}

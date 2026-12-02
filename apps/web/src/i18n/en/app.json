@@ -2323,5 +2323,8 @@
   "Базовая дальность обзора героя (тёмное зрение из листа может видеть дальше)": "Base hero vision range (darkvision from the sheet can see farther)",
   "Видимость в сумерках, фт": "Vision in dim light, ft",
   "Видимость при свете, фт": "Vision in bright light, ft",
-  "0 — без ограничения дальности (только до стен)": "0 — unlimited range (blocked only by walls)"
+  "0 — без ограничения дальности (только до стен)": "0 — unlimited range (blocked only by walls)",
+  "Область тьмы (": "Darkness zone (",
+  "Область тьмы": "Darkness zone",
+  "Потяните от центра на карте, чтобы задать круг полной тьмы. Внутри него исследование не учитывается и видно лишь на 1 клетку вокруг героя.": "Drag from the center on the map to draw a circle of complete darkness. Explored memory is ignored inside and heroes see only 1 cell around themselves."
 }
