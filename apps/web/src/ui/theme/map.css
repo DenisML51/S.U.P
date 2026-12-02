@@ -728,7 +728,8 @@
   text-transform: uppercase;
   color: rgb(var(--c-ink));
   text-shadow: 0 0 22px rgb(0 0 0), 0 0 2px rgb(var(--c-ink) / 0.6);
-  animation: ui-loc-ink var(--loc-ms) cubic-bezier(0.3, 0.1, 0.2, 1) both;
+  /* The tremble moves by `translate`, apart from the ink's `transform`: neither touches the layout. */
+  animation: ui-loc-ink var(--loc-ms) cubic-bezier(0.3, 0.1, 0.2, 1) both, ui-loc-tremble 0.18s steps(2) infinite;
 }
 .ui-loctitle--lovecraft .ui-loctitle__rule i {
   background: linear-gradient(90deg, transparent, rgb(var(--c-frame-bright) / 0.8) 35% 65%, transparent);
@@ -747,6 +748,9 @@
   35% { filter: blur(0); opacity: 1; transform: none; }
   80% { filter: blur(0); opacity: 1; }
   100% { filter: blur(10px); opacity: 0; }
+}
+@keyframes ui-loc-tremble {
+  50% { translate: 0.6px -0.4px; }
 }
 @keyframes ui-loc-mote {
   0% { opacity: 0; transform: translate(calc(var(--sx) * 40vw), calc(var(--sy) * 30vh)); }
