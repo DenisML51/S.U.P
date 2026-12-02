@@ -536,7 +536,8 @@
   text-align: center;
   animation: ui-loc-body var(--loc-ms) both;
 }
-.ui-loctitle__title { display: inline-flex; flex-wrap: wrap; justify-content: center; }
+/* One line, and its width never changes while it appears (only transforms animate): the centred line stays put. */
+.ui-loctitle__title { display: inline-flex; justify-content: center; white-space: nowrap; }
 .ui-loctitle__letter { display: inline-block; }
 .ui-loctitle__rule { position: relative; display: block; height: 1px; width: min(46vw, 40rem); }
 .ui-loctitle__rule i { position: absolute; inset: 0; }
@@ -565,6 +566,7 @@
   font-size: clamp(2.2rem, 4.6vw, 4.4rem);
   text-transform: uppercase;
   color: rgb(242 230 198);
+  letter-spacing: 0.2em;
   text-shadow: 0 0 26px rgb(var(--c-grace) / 0.45), 0 2px 6px rgb(0 0 0 / 0.9);
   animation: ui-loc-er-gather var(--loc-ms) cubic-bezier(0.2, 0.6, 0.2, 1) both;
 }
@@ -582,8 +584,8 @@
   animation: ui-loc-rule var(--loc-ms) cubic-bezier(0.2, 0.6, 0.2, 1) both;
 }
 @keyframes ui-loc-er-gather {
-  0% { letter-spacing: 0.55em; filter: blur(6px); }
-  30%, 100% { letter-spacing: 0.2em; filter: blur(0); }
+  0% { transform: scaleX(1.18); filter: blur(6px); }
+  30%, 100% { transform: none; filter: blur(0); }
 }
 @keyframes ui-loc-rule {
   0% { transform: scaleX(0); }
@@ -726,7 +728,7 @@
   text-transform: uppercase;
   color: rgb(var(--c-ink));
   text-shadow: 0 0 22px rgb(0 0 0), 0 0 2px rgb(var(--c-ink) / 0.6);
-  animation: ui-loc-ink var(--loc-ms) cubic-bezier(0.3, 0.1, 0.2, 1) both, ui-loc-tremble 0.18s steps(2) infinite;
+  animation: ui-loc-ink var(--loc-ms) cubic-bezier(0.3, 0.1, 0.2, 1) both;
 }
 .ui-loctitle--lovecraft .ui-loctitle__rule i {
   background: linear-gradient(90deg, transparent, rgb(var(--c-frame-bright) / 0.8) 35% 65%, transparent);
@@ -741,13 +743,10 @@
   animation: ui-loc-mote var(--loc-ms) calc(var(--sd) * 0.8s) linear both;
 }
 @keyframes ui-loc-ink {
-  0% { filter: blur(16px); opacity: 0; letter-spacing: 0.3em; }
-  35% { filter: blur(0); opacity: 1; letter-spacing: 0.14em; }
+  0% { filter: blur(16px); opacity: 0; transform: scaleX(1.08); }
+  35% { filter: blur(0); opacity: 1; transform: none; }
   80% { filter: blur(0); opacity: 1; }
   100% { filter: blur(10px); opacity: 0; }
-}
-@keyframes ui-loc-tremble {
-  50% { translate: 0.6px -0.4px; }
 }
 @keyframes ui-loc-mote {
   0% { opacity: 0; transform: translate(calc(var(--sx) * 40vw), calc(var(--sy) * 30vh)); }
