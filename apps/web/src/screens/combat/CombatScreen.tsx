@@ -32,6 +32,30 @@ import { useRolls } from '../sheet/useRolls';
 import { SyncStatus } from '../../ui/SyncStatus';
 import { Hotbar } from './Hotbar';
 import { ActionTokens, CombatStats, ExperienceBar, Portrait, ResourceStrip, VitalBars } from './HudParts';
+import { CompactHud } from './CompactHud';
+
+const HUD_MODE_KEY = 'itd.combat.hudMode';
+
+function useHudCompact(): [boolean, () => void] {
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(HUD_MODE_KEY) === 'compact';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () =>
+    setCompact((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(HUD_MODE_KEY, next ? 'compact' : 'full');
+      } catch {
+        // Ignore storage restrictions.
+      }
+      return next;
+    });
+  return [compact, toggle];
+}
 
 interface CombatState {
   inCombat: boolean;
@@ -87,12 +111,26 @@ const CombatLog: React.FC<{ character: Character }> = ({ character }) => {
 const CombatHud: React.FC<{
   character: Character;
   hasMap: boolean;
+  mapName?: string | null;
+  compact: boolean;
+  onToggleCompact: () => void;
   followTurn: boolean;
   onToggleFollowTurn: () => void;
   onFocusHero: () => void;
   onHoverRange: (feet: number | null) => void;
   onOpenSettings: () => void;
-}> = ({ character, hasMap, followTurn, onToggleFollowTurn, onFocusHero, onHoverRange, onOpenSettings }) => {
+}> = ({
+  character,
+  hasMap,
+  mapName,
+  compact,
+  onToggleCompact,
+  followTurn,
+  onToggleFollowTurn,
+  onFocusHero,
+  onHoverRange,
+  onOpenSettings,
+}) => {
   const setViewMode = useCharacterStore((s) => s.setViewMode);
   const goToCharacterList = useCharacterStore((s) => s.goToCharacterList);
   const go = useNavStore((s) => s.go);
@@ -100,6 +138,7 @@ const CombatHud: React.FC<{
   const dialogs = useSheetDialogs();
   const roll = useRolls();
   const [combat, setCombat] = useCombatState(character.id);
+  const [showCompactLog, setShowCompactLog] = useState(false);
   const userId = useSessionStore((s) => s.user?.id);
   // A hero at a party's table fights the party's fight: the master starts it and the turns are shared.
   // Between sessions the hero fights on their own, as if they had no party.
@@ -245,19 +284,37 @@ const CombatHud: React.FC<{
           >
             {goTable ? 'К столу' : 'Лист'}
           </Button>
-          <button
-            type="button"
-            onClick={() => setViewMode('tabs')}
-            title="Открыть лист персонажа"
-            className="min-w-0 text-left transition hover:opacity-80"
-          >
-            <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
-            <div className="text-xs text-ink-faint">{character.level} уровень</div>
-          </button>
+          {!compact && (
+            <button
+              type="button"
+              onClick={() => setViewMode('tabs')}
+              title="Открыть лист персонажа"
+              className="min-w-0 text-left transition hover:opacity-80"
+            >
+              <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
+              <div className="text-xs text-ink-faint">{character.level} уровень</div>
+            </button>
+          )}
         </div>
         <div className="pointer-events-auto absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
         <div className="pointer-events-auto ml-auto flex items-center gap-1">
           <SyncStatus className="mr-2" />
+          <Button
+            size="sm"
+            variant={compact ? 'primary' : 'ghost'}
+            onClick={onToggleCompact}
+            title={compact ? 'Переключить на полный боевой HUD' : 'Переключить на компактный боевой HUD'}
+          >
+            {compact ? 'Полный HUD' : 'Компактный'}
+          </Button>
+          {compact && (
+            <IconButton
+              label={showCompactLog ? 'Скрыть журнал боя' : 'Журнал боя'}
+              onClick={() => setShowCompactLog((v) => !v)}
+            >
+              <IconHistory width={20} height={20} />
+            </IconButton>
+          )}
           {hasMap && inCombat && (
             <Button
               size="sm"
@@ -283,14 +340,16 @@ const CombatHud: React.FC<{
         </div>
       </motion.header>
 
-      <motion.aside
-        className="pointer-events-none absolute right-6 top-20 z-10 w-[22rem]"
-        initial={{ opacity: 0, x: 16 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ ...ENTER, delay: 0.1 }}
-      >
-        <CombatLog character={character} />
-      </motion.aside>
+      {(!compact || showCompactLog) && (
+        <motion.aside
+          className="pointer-events-none absolute right-6 top-20 z-10 w-[22rem]"
+          initial={{ opacity: 0, x: 16 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ ...ENTER, delay: 0.1 }}
+        >
+          <CombatLog character={character} />
+        </motion.aside>
+      )}
 
       {/* The table's talk, folded to its last lines, opens without leaving the fight. */}
       {party && (
@@ -304,26 +363,39 @@ const CombatHud: React.FC<{
         </motion.div>
       )}
 
-      <motion.div
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-center gap-4 px-6 pb-5"
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ ...ENTER, delay: 0.05 }}
-      >
-        <div className="pointer-events-auto">
-          <VitalBars character={character} />
-        </div>
-        {/* The turn's actions stand over the hero's face. */}
-        <div className="pointer-events-auto flex flex-col items-center gap-2">
-          <ActionTokens character={character} />
-          <Portrait character={character} />
-        </div>
-        <div className="pointer-events-auto flex min-w-0 max-w-[76rem] flex-1 flex-col gap-2.5">
-          {stats}
-          {hotbar}
-          <ExperienceBar character={character} />
-        </div>
-      </motion.div>
+      {compact ? (
+        <CompactHud
+          character={character}
+          inCombat={inCombat}
+          locked={locked}
+          initiative={party ? (partyInitiative ?? null) : combat.inCombat ? combat.initiative : null}
+          mapName={mapName}
+          onInitiative={party ? undefined : start}
+          onOpenSheet={() => setViewMode('tabs')}
+          onHoverRange={hasMap ? onHoverRange : undefined}
+        />
+      ) : (
+        <motion.div
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-center gap-4 px-6 pb-5"
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...ENTER, delay: 0.05 }}
+        >
+          <div className="pointer-events-auto">
+            <VitalBars character={character} />
+          </div>
+          {/* The turn's actions stand over the hero's face. */}
+          <div className="pointer-events-auto flex flex-col items-center gap-2">
+            <ActionTokens character={character} />
+            <Portrait character={character} />
+          </div>
+          <div className="pointer-events-auto flex min-w-0 max-w-[76rem] flex-1 flex-col gap-2.5">
+            {stats}
+            {hotbar}
+            <ExperienceBar character={character} />
+          </div>
+        </motion.div>
+      )}
     </>
   );
 };
@@ -428,6 +500,7 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
   const [focusNonce, setFocusNonce] = useState(0);
   const [rangeFeet, setRangeFeet] = useState<number | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
+  const [compact, toggleCompact] = useHudCompact();
   // While the party's table is open (a session or a fight running) the fight is in the party's world,
   // whatever the hero's own setting; between sessions the hero is on their own, in their own world.
   const { party, listed, atTable } = useTableOfCharacter(character?.id);
@@ -450,7 +523,7 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
 
   // Messages rise above the combat bar instead of covering it; a narrow screen has the bar in the
   // page's flow, not pinned to the bottom.
-  useToastOffset('22rem', desktop);
+  useToastOffset(compact ? '11rem' : '22rem', desktop);
   if (!character) return null;
 
   return (
@@ -474,6 +547,9 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
         <CombatHud
           character={character}
           hasMap={heroPlacement !== null}
+          mapName={heroPlacement?.map.name ?? null}
+          compact={compact}
+          onToggleCompact={toggleCompact}
           followTurn={followTurn}
           onToggleFollowTurn={() => setFollowTurn((v) => !v)}
           onFocusHero={() => setFocusNonce(Date.now())}

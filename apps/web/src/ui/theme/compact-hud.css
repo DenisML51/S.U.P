@@ -1,0 +1,1003 @@
+/* ================================================================== Compact Combat HUD
+ * Inspired by Fable (2026): minimal perimeter layout that keeps the map/scene wide open.
+ * - Bottom-left: circular portrait medallion (in place of the minimap), tapered status ribbon,
+ *   emblem + name, and floating chest/gear button.
+ * - Bottom-center: glowing action economy pips above a chamfered horizontal health bar.
+ * - Bottom-right: diamond AC badge, 4-orb action cross with center pill & vertical category dots.
+ * - Right edge: vertical resource medallion rail.
+ *
+ * Driven by each setting's CSS tokens (--c-surface, --c-frame, --c-hp, --c-accent, etc.) with
+ * subtle Fable-specific glass/wine refinements in [data-setting='fable'].
+ */
+
+.ui-chud-dock {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 15;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 3.5rem 2.75rem;
+}
+
+/* ------------------------------------------------------------------ Bottom-Left: Portrait */
+.ui-chud-left {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.ui-chud-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding-left: 0.25rem;
+  max-width: 15rem;
+}
+
+/* Tapered wine-red status ribbon (Fable's "CRIMINAL" banner) */
+.ui-chud-ribbon {
+  display: inline-flex;
+  align-items: center;
+  max-width: 14.5rem;
+  padding: 0.16rem 1.35rem 0.18rem 0.85rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(var(--c-ink));
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.85);
+  background: linear-gradient(
+    90deg,
+    rgb(var(--c-danger) / 0.12) 0%,
+    rgb(var(--c-danger) / 0.72) 16%,
+    rgb(var(--c-danger) / 0.72) 76%,
+    transparent 100%
+  );
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+[data-setting='fable'] .ui-chud-ribbon {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--c-wine) / 0.18) 0%,
+    rgb(var(--c-wine) / 0.92) 16%,
+    rgb(var(--c-wine) / 0.88) 76%,
+    transparent 100%
+  );
+}
+
+.ui-chud-ribbon--accent {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--c-surface) / 0.18) 0%,
+    rgb(var(--c-surface-2) / 0.88) 16%,
+    rgb(var(--c-surface-2) / 0.82) 76%,
+    transparent 100%
+  );
+  color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-ribbon:hover {
+  filter: brightness(1.14);
+}
+
+.ui-chud-nameplate {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 15rem;
+}
+
+.ui-chud-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--c-surface-2) / 0.95), rgb(var(--c-bg-deep) / 0.92));
+  border: 1.5px solid rgb(var(--c-frame) / 0.85);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.25),
+    0 2px 10px rgb(0 0 0 / 0.7);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: rgb(var(--c-frame-bright));
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.ui-chud-emblem:hover {
+  transform: scale(1.06);
+  border-color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-emblem__spark {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: rgb(var(--c-xp));
+  box-shadow: 0 0 8px rgb(var(--c-xp));
+}
+
+.ui-chud-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+  transition: opacity 150ms ease;
+}
+
+.ui-chud-name:hover {
+  opacity: 0.85;
+}
+
+.ui-chud-name > .ui-display {
+  font-size: 1.12rem;
+  line-height: 1.1;
+  color: rgb(var(--c-ink));
+  text-shadow:
+    0 1px 6px rgb(0 0 0 / 0.9),
+    0 0 16px rgb(0 0 0 / 0.65);
+}
+
+.ui-chud-sub {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  color: rgb(var(--c-ink-muted));
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+
+.ui-chud-medallion-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+/* Circular portrait medallion (replacing Fable's minimap) */
+.ui-chud-portrait {
+  position: relative;
+  width: 8.4rem;
+  height: 8.4rem;
+  border-radius: 9999px;
+  padding: 3px;
+  background: linear-gradient(155deg, rgb(var(--c-frame-bright) / 0.92), rgb(var(--c-frame) / 0.68) 55%, rgb(var(--c-frame-bright) / 0.85));
+  box-shadow:
+    0 0 0 2px rgb(var(--c-bg-deep) / 0.8),
+    0 0 0 3.5px rgb(var(--c-frame) / 0.35),
+    0 10px 28px rgb(0 0 0 / 0.78);
+  transition: box-shadow 220ms ease;
+}
+
+[data-setting='fable'] .ui-chud-portrait {
+  box-shadow:
+    0 0 0 2px rgb(var(--c-wine) / 0.78),
+    0 0 0 3.5px rgb(var(--c-frame-bright) / 0.48),
+    0 12px 30px rgb(0 0 0 / 0.82);
+}
+
+.ui-chud-portrait--shielded {
+  box-shadow:
+    0 0 0 2px rgb(var(--c-temp-hp) / 0.75),
+    0 0 18px rgb(var(--c-temp-hp) / 0.45),
+    0 10px 28px rgb(0 0 0 / 0.8);
+}
+
+.ui-chud-portrait--down {
+  box-shadow:
+    0 0 0 2px rgb(var(--c-danger) / 0.85),
+    0 0 22px rgb(var(--c-danger) / 0.5),
+    0 10px 28px rgb(0 0 0 / 0.85);
+}
+
+.ui-chud-portrait__frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: rgb(var(--c-bg-deep));
+  box-shadow: inset 0 0 18px rgb(0 0 0 / 0.65);
+}
+
+.ui-chud-portrait--down .ui-chud-portrait__frame img {
+  filter: saturate(0.35) brightness(0.75);
+}
+
+.ui-chud-portrait__orbit {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  z-index: 3;
+}
+
+.ui-chud-orbit-chip {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 9999px;
+  background: rgb(var(--c-surface) / 0.92);
+  border: 1.5px solid rgb(var(--c-frame) / 0.8);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.7);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.ui-chud-orbit-chip:hover {
+  transform: scale(1.1);
+  border-color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-orbit-chip--danger {
+  color: rgb(var(--c-danger));
+  border-color: rgb(var(--c-danger) / 0.75);
+}
+
+.ui-chud-portrait__form {
+  position: absolute;
+  top: 0;
+  left: -0.2rem;
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 9999px;
+  background: rgb(var(--c-surface) / 0.92);
+  border: 1.5px solid rgb(var(--c-accent) / 0.8);
+  color: rgb(var(--c-accent));
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.7);
+}
+
+.ui-chud-portrait__temp {
+  position: absolute;
+  left: 50%;
+  bottom: -0.5rem;
+  transform: translateX(-50%);
+  padding: 0.05rem 0.5rem;
+  border-radius: 9999px;
+  background: rgb(var(--c-bg-deep) / 0.92);
+  border: 1px solid rgb(var(--c-temp-hp) / 0.8);
+  color: rgb(var(--c-temp-hp));
+  font-size: 0.72rem;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.75);
+}
+
+.ui-chud-portrait__deaths {
+  position: absolute;
+  left: 50%;
+  bottom: -0.55rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 9999px;
+  background: rgb(var(--c-bg-deep) / 0.95);
+  border: 1px solid rgb(var(--c-danger) / 0.8);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.85);
+}
+
+/* Floating Chest button at 4 o'clock (exact Fable chest icon next to the minimap) */
+.ui-chud-left-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
+}
+
+.ui-chud-chest {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--c-surface-2) / 0.88), rgb(var(--c-surface) / 0.78));
+  border: 1.5px solid rgb(var(--c-frame) / 0.72);
+  color: rgb(var(--c-frame-bright));
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.2),
+    0 4px 16px rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(6px);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-chud-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 2.15rem;
+  padding: 0 0.6rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--c-surface-2) / 0.86), rgb(var(--c-surface) / 0.74));
+  border: 1.5px solid rgb(var(--c-frame) / 0.68);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.16),
+    0 4px 14px rgb(0 0 0 / 0.68);
+  backdrop-filter: blur(6px);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-chud-stat-pill:not(.ui-chud-stat-pill--static):hover {
+  transform: translateY(-1px) scale(1.04);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    0 0 14px rgb(var(--c-frame-bright) / 0.28),
+    0 6px 16px rgb(0 0 0 / 0.76);
+}
+
+.ui-chud-chest:hover,
+.ui-chud-chest--open {
+  transform: translateY(-1px) scale(1.05);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    0 0 16px rgb(var(--c-frame-bright) / 0.32),
+    0 6px 18px rgb(0 0 0 / 0.78);
+}
+
+.ui-chud-chest__dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: rgb(var(--c-xp));
+  box-shadow: 0 0 8px rgb(var(--c-xp));
+}
+
+/* ------------------------------------------------------------------ Bottom-Center: Vitals */
+.ui-chud-center {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.42rem;
+  margin-bottom: 0.25rem;
+}
+
+/* 10 customizable quick-reference icon sockets */
+.ui-chud-quickbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ui-chud-qslot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.7rem;
+  height: 2.7rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--c-surface-2) / 0.88), rgb(var(--c-surface) / 0.74));
+  border: 1.5px solid rgb(var(--c-frame) / 0.72);
+  color: rgb(var(--c-ink));
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.16),
+    0 2px 8px rgb(0 0 0 / 0.65);
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ui-chud-qslot:hover {
+  transform: translateY(-2px) scale(1.08);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    0 0 12px rgb(var(--c-frame-bright) / 0.35),
+    0 4px 12px rgb(0 0 0 / 0.75);
+}
+
+.ui-chud-qslot--empty {
+  background: rgb(var(--c-bg-deep) / 0.45);
+  border-color: rgb(var(--c-frame) / 0.3);
+  color: rgb(var(--c-ink-faint));
+  box-shadow: inset 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+.ui-chud-qslot--picking {
+  border-color: rgb(var(--c-frame-bright)) !important;
+  box-shadow:
+    0 0 0 2px rgb(var(--c-frame-bright) / 0.45),
+    0 0 14px rgb(var(--c-frame-bright) / 0.5) !important;
+}
+
+/* Glowing action economy pips (like Fable's glowing gem centered over the HP bar) */
+.ui-chud-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.ui-chud-pip {
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(var(--pip-tone) / 0.28), rgb(var(--c-bg-deep) / 0.75));
+  border: 1px solid rgb(var(--pip-tone) / 0.7);
+  box-shadow: 0 0 10px rgb(var(--pip-tone) / 0.38);
+  transition: transform 140ms ease, opacity 160ms ease, box-shadow 160ms ease;
+}
+
+.ui-chud-pip:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 14px rgb(var(--pip-tone) / 0.65);
+}
+
+.ui-chud-pip--spent {
+  opacity: 0.4;
+  box-shadow: none;
+  border-color: rgb(var(--c-line) / 0.6);
+  background: rgb(var(--c-bg-deep) / 0.65);
+}
+
+.ui-chud-strikes {
+  padding: 0.05rem 0.4rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(var(--c-frame) / 0.55);
+  background: rgb(var(--c-surface) / 0.8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--c-frame-bright));
+}
+
+/* Fable beveled hexagonal Health Bar */
+.ui-chud-hp {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 17.5rem;
+  height: 1.15rem;
+  transition: transform 150ms ease, filter 150ms ease;
+}
+
+.ui-chud-hp:hover {
+  transform: scale(1.02);
+  filter: brightness(1.08);
+}
+
+.ui-chud-hp__outer {
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  background: linear-gradient(
+    90deg,
+    rgb(var(--c-frame) / 0.75),
+    rgb(var(--c-frame-bright) / 0.95) 50%,
+    rgb(var(--c-frame) / 0.75)
+  );
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 9px 100%, 0 50%);
+  filter: drop-shadow(0 3px 10px rgb(0 0 0 / 0.8));
+}
+
+.ui-chud-hp--low .ui-chud-hp__outer {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--c-danger) / 0.8),
+    rgb(var(--c-frame-bright) / 0.95) 50%,
+    rgb(var(--c-danger) / 0.8)
+  );
+  filter: drop-shadow(0 0 12px rgb(var(--c-danger) / 0.55));
+}
+
+.ui-chud-hp__track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: rgb(var(--c-bg-deep) / 0.9);
+  clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
+}
+
+.ui-chud-hp__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-shadow:
+    inset 0 2px 3px rgb(255 255 255 / 0.35),
+    inset 0 -2px 3px rgb(0 0 0 / 0.35);
+}
+
+.ui-chud-hp__temp {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgb(var(--c-temp-hp) / 0.88);
+  box-shadow: inset 0 2px 2px rgb(255 255 255 / 0.4);
+}
+
+.ui-chud-hp__lost {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(var(--c-danger) / 0.45),
+    rgb(var(--c-danger) / 0.45) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+}
+
+.ui-chud-hp__text {
+  position: relative;
+  z-index: 2;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgb(255 252 244);
+  text-shadow:
+    0 1px 3px rgb(0 0 0 / 0.95),
+    0 0 6px rgb(0 0 0 / 0.9);
+}
+
+/* Slim secondary Sanity bar below HP */
+.ui-chud-sanity {
+  position: relative;
+  width: 12.5rem;
+  height: 0.36rem;
+  padding: 1px;
+  background: rgb(var(--c-frame) / 0.55);
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 5px 100%, 0 50%);
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.75));
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.ui-chud-sanity:hover {
+  transform: scaleX(1.03);
+  filter: brightness(1.15);
+}
+
+.ui-chud-sanity__track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: rgb(var(--c-bg-deep) / 0.92);
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 4px 100%, 0 50%);
+}
+
+.ui-chud-sanity__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+/* Long level & XP bar below the 10-slot quickbar (uses standard .ui-hud-xp + LevelReady) */
+.ui-chud-level {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-width: 32rem;
+  padding: 0.12rem 0.25rem;
+  transition: opacity 150ms ease;
+}
+
+.ui-chud-level__label {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: rgb(var(--c-ink-muted));
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+
+.ui-chud-level__xp {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  color: rgb(var(--c-ink-muted));
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.9);
+}
+
+/* ------------------------------------------------------------------ Right Edge: Resources */
+.ui-chud-resources {
+  position: absolute;
+  right: 3.35rem;
+  bottom: 19rem;
+  z-index: 16;
+  display: flex;
+  flex-direction: column-reverse;
+  flex-wrap: wrap-reverse;
+  align-content: flex-end;
+  max-height: calc(100vh - 24rem);
+  gap: 0.45rem;
+}
+
+.ui-chud-res {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.45rem;
+  height: 2.45rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, rgb(var(--c-surface-2) / 0.86), rgb(var(--c-surface) / 0.74));
+  border: 1.5px solid rgb(var(--c-frame) / 0.74);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.18),
+    0 4px 14px rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(6px);
+  color: rgb(var(--c-ink));
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.ui-chud-res:hover,
+.ui-chud-res--open {
+  transform: scale(1.08);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    0 0 14px rgb(var(--c-frame-bright) / 0.35),
+    0 4px 16px rgb(0 0 0 / 0.8);
+}
+
+.ui-chud-res--empty {
+  opacity: 0.42;
+  filter: grayscale(0.5);
+}
+
+.ui-chud-res--more {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-res__count {
+  position: absolute;
+  right: -0.18rem;
+  bottom: -0.18rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: rgb(var(--c-bg-deep) / 0.95);
+  border: 1px solid rgb(var(--c-frame) / 0.85);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  color: rgb(var(--c-frame-bright));
+}
+
+/* ------------------------------------------------------------------ Bottom-Right: AC Diamond + Action Cross */
+.ui-chud-right {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+/* Top Fable Diamond (exact Fable "4" diamond silhouette) */
+.ui-chud-diamond {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.25rem;
+  height: 4.25rem;
+  margin-right: 1rem;
+  filter: drop-shadow(0 6px 16px rgb(0 0 0 / 0.72));
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.ui-chud-diamond:hover,
+.ui-chud-diamond--open {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 14px rgb(var(--c-frame-bright) / 0.42)) drop-shadow(0 6px 16px rgb(0 0 0 / 0.78));
+}
+
+.ui-chud-diamond__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ui-chud-diamond__fill {
+  fill: rgb(var(--c-surface) / 0.78);
+}
+
+.ui-chud-diamond__outer {
+  fill: none;
+  stroke: rgb(var(--c-frame-bright) / 0.82);
+  stroke-width: 1.3;
+}
+
+.ui-chud-diamond__inner {
+  fill: none;
+  stroke: rgb(var(--c-frame) / 0.52);
+  stroke-width: 0.9;
+}
+
+.ui-chud-diamond__gem {
+  fill: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-diamond__val {
+  position: relative;
+  z-index: 2;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: rgb(var(--c-ink));
+  text-shadow:
+    0 1px 8px rgb(0 0 0 / 0.9),
+    0 0 12px rgb(var(--c-frame-bright) / 0.22);
+}
+
+.ui-chud-diamond__mode {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(var(--c-bg-deep));
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* 4-Orb Action Cross + Vertical Category Dots */
+.ui-chud-cross-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.ui-chud-cross {
+  position: relative;
+  width: 9.8rem;
+  height: 9.8rem;
+}
+
+.ui-chud-orb {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 3.35rem;
+  height: 3.35rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 28%, rgb(var(--c-surface-2) / 0.9), rgb(var(--c-surface) / 0.78));
+  border: 1.5px solid rgb(var(--c-frame) / 0.82);
+  box-shadow:
+    inset 0 0 0 2px rgb(var(--c-bg-deep) / 0.45),
+    inset 0 0 0 3px rgb(var(--c-frame-bright) / 0.2),
+    0 6px 18px rgb(0 0 0 / 0.78);
+  backdrop-filter: blur(6px);
+  color: rgb(var(--c-ink));
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
+}
+
+.ui-chud-orb:not(.ui-chud-orb--empty):hover {
+  transform: scale(1.09);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    inset 0 0 12px rgb(var(--c-frame-bright) / 0.24),
+    0 0 18px rgb(var(--c-frame-bright) / 0.36),
+    0 6px 20px rgb(0 0 0 / 0.82);
+  z-index: 3;
+}
+
+.ui-chud-orb--top {
+  top: 0;
+  left: 50%;
+  margin-left: -1.675rem;
+}
+
+.ui-chud-orb--bottom {
+  bottom: 0;
+  left: 50%;
+  margin-left: -1.675rem;
+}
+
+.ui-chud-orb--left {
+  left: 0;
+  top: 50%;
+  margin-top: -1.675rem;
+}
+
+.ui-chud-orb--right {
+  right: 0;
+  top: 50%;
+  margin-top: -1.675rem;
+}
+
+.ui-chud-orb--empty {
+  background: radial-gradient(circle, rgb(var(--c-bg-deep) / 0.56), rgb(var(--c-surface) / 0.36));
+  border-color: rgb(var(--c-frame) / 0.38);
+  box-shadow: inset 0 2px 8px rgb(0 0 0 / 0.5);
+  cursor: pointer;
+}
+
+.ui-chud-orb--empty:hover {
+  border-color: rgb(var(--c-frame-bright) / 0.75);
+  transform: scale(1.06);
+}
+
+.ui-chud-orb--picking {
+  border-color: rgb(var(--c-frame-bright)) !important;
+  box-shadow:
+    0 0 0 2px rgb(var(--c-frame-bright) / 0.5),
+    0 0 18px rgb(var(--c-frame-bright) / 0.55),
+    0 6px 18px rgb(0 0 0 / 0.82) !important;
+  z-index: 4;
+}
+
+.ui-chud-orb--blocked {
+  opacity: 0.45;
+  filter: saturate(0.45);
+}
+
+.ui-chud-orb--on {
+  border-color: rgb(var(--c-accent));
+  box-shadow:
+    inset 0 0 14px rgb(var(--c-accent) / 0.35),
+    0 0 18px rgb(var(--c-accent) / 0.55),
+    0 6px 18px rgb(0 0 0 / 0.78);
+}
+
+.ui-chud-orb__icon {
+  filter: drop-shadow(0 1px 4px rgb(0 0 0 / 0.85));
+}
+
+.ui-chud-orb__badge {
+  position: absolute;
+  right: -0.1rem;
+  bottom: -0.1rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.2rem;
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: rgb(var(--c-bg-deep) / 0.94);
+  border: 1px solid rgb(var(--c-frame) / 0.85);
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+  color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-orb__shape {
+  position: absolute;
+  right: 0.05rem;
+  bottom: 0.05rem;
+  padding: 2px;
+  border-radius: 9999px;
+  background: rgb(var(--c-bg-deep) / 0.88);
+}
+
+/* Center Pill (Fable's "RT" pill in the center of the 4 circles) */
+.ui-chud-center-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 2.25rem;
+  height: 1.75rem;
+  padding: 0 0.35rem;
+  border-radius: 0.45rem;
+  background: rgb(var(--c-bg-deep) / 0.9);
+  border: 1.5px solid rgb(var(--c-frame) / 0.85);
+  color: rgb(var(--c-ink));
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.16),
+    0 2px 10px rgb(0 0 0 / 0.82);
+  transition: transform 140ms ease, border-color 140ms ease, color 140ms ease;
+  z-index: 2;
+}
+
+.ui-chud-center-pill:hover,
+.ui-chud-center-pill--open {
+  transform: translate(-50%, -50%) scale(1.08);
+  border-color: rgb(var(--c-frame-bright));
+  color: rgb(var(--c-frame-bright));
+}
+
+.ui-chud-center-pill__more {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: rgb(var(--c-frame-bright));
+}
+
+/* Vertical category dots on the right edge (exact Fable 3–4 vertical dots) */
+.ui-chud-dots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ui-chud-dot {
+  width: 0.46rem;
+  height: 0.46rem;
+  border-radius: 9999px;
+  background: rgb(var(--c-ink-muted) / 0.45);
+  border: 1px solid rgb(var(--c-frame) / 0.55);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
+  transition: transform 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-chud-dot:hover {
+  transform: scale(1.25);
+  background: rgb(var(--c-ink) / 0.85);
+}
+
+.ui-chud-dot--on {
+  transform: scale(1.28);
+  background: rgb(var(--c-frame-bright));
+  border-color: rgb(255 255 255 / 0.9);
+  box-shadow:
+    0 0 8px rgb(var(--c-frame-bright) / 0.85),
+    0 0 14px rgb(var(--c-accent) / 0.5);
+}
+
+[data-setting='fable'] .ui-chud-dot--on {
+  background: rgb(250 245 228);
+  box-shadow:
+    0 0 8px rgb(var(--c-fairy) / 0.85),
+    0 0 14px rgb(var(--c-frame-bright) / 0.65);
+}
+
+/* ------------------------------------------------------------------ Floating Popovers */
+.ui-chud-popover {
+  position: absolute;
+  z-index: 40;
+}
+
+.ui-chud-popover--left {
+  left: 0;
+  bottom: calc(100% + 0.75rem);
+}
+
+.ui-chud-popover--center {
+  left: 50%;
+  bottom: calc(100% + 0.65rem);
+  transform: translateX(-50%);
+}
+
+.ui-chud-popover--right {
+  right: calc(100% + 0.85rem);
+  bottom: 0;
+}
+
+.ui-chud-popover--res {
+  right: calc(100% + 0.65rem);
+  bottom: 0;
+}
+
+/* Engraved copperplate / storybook etching treatment for the Fable RPG icon pack */
+.ui-etched-icon path,
+.ui-etched-icon circle,
+.ui-etched-icon polygon,
+.ui-etched-icon rect,
+.ui-etched-icon ellipse {
+  fill: currentColor;
+  fill-opacity: 0.14;
+  stroke: currentColor;
+  stroke-width: 14;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+

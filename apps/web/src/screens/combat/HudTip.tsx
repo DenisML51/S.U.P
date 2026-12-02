@@ -73,11 +73,12 @@ export const HudTip: React.FC<{
   /** Changes when the hint describes something else, to replay the entrance. */
   tipKey: string;
   width?: number;
+  side?: 'auto' | 'left';
   className?: string;
   /** Keeps the hint open while the cursor is on it. */
   hold?: TipHold;
   children: React.ReactNode;
-}> = ({ rect, tipKey, width = 320, className, hold, children }) =>
+}> = ({ rect, tipKey, width = 320, side = 'auto', className, hold, children }) =>
   createPortal(
     <AnimatePresence>
       {rect && (
@@ -88,20 +89,34 @@ export const HudTip: React.FC<{
           className={cx(
             // Above the toasts (z-200): a hint asked for is read over a passing message.
             'fixed z-[250]',
-            below(rect) ? 'pt-3' : 'pb-3',
+            side === 'left' ? 'pr-1.5' : below(rect) ? 'pt-2' : 'pb-2',
             hold ? 'pointer-events-auto' : 'pointer-events-none',
           )}
           {...hold}
-          style={{
-            width,
-            ...(below(rect) ? { top: rect.bottom } : { bottom: window.innerHeight - rect.top }),
-            left: Math.max(
-              12,
-              Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12),
-            ),
-          }}
-          initial={{ opacity: 0, y: below(rect) ? -6 : 6, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
+          style={
+            side === 'left'
+              ? {
+                  width,
+                  left: Math.max(12, rect.left - width),
+                  ...(below(rect)
+                    ? { top: Math.max(12, rect.top) }
+                    : { bottom: Math.max(12, window.innerHeight - rect.bottom) }),
+                }
+              : {
+                  width,
+                  ...(below(rect) ? { top: rect.bottom } : { bottom: window.innerHeight - rect.top }),
+                  left: Math.max(
+                    12,
+                    Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12),
+                  ),
+                }
+          }
+          initial={
+            side === 'left'
+              ? { opacity: 0, x: 6, y: 0, scale: 0.98 }
+              : { opacity: 0, x: 0, y: below(rect) ? -6 : 6, scale: 0.98 }
+          }
+          animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.08 } }}
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         >

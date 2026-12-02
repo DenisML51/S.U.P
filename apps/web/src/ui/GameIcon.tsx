@@ -1,8 +1,18 @@
 import React from 'react';
-import { ICONS, type GameIconId } from './gameIconCatalog';
+import { ICONS as CATALOG_ICONS, type GameIconId as CatalogIconId } from './gameIconCatalog';
+import { FABLE_ICONS, type FableIconId } from './fableIconPack';
 
-export type { GameIconId } from './gameIconCatalog';
+export type GameIconId = CatalogIconId | FableIconId;
+export type { FableIconId } from './fableIconPack';
 export { ICON_GROUPS } from './gameIconCatalog';
+export { FABLE_ICON_GROUPS } from './fableIconPack';
+
+const ICONS: Record<GameIconId, React.FC<React.SVGProps<SVGSVGElement>>> = {
+  ...CATALOG_ICONS,
+  ...FABLE_ICONS,
+};
+
+export const isFableIcon = (name?: string): boolean => Boolean(name && name in FABLE_ICONS);
 
 /** What an icon stands for, which decides the picture shown when none was chosen. */
 export type IconKind = 'attack' | 'ability' | 'spell' | 'item' | 'resource';

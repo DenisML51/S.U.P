@@ -1,12 +1,28 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { GameIcon, ICON_COLORS, ICON_GROUPS, resolveIcon, tileStyle, type IconKind } from './GameIcon';
+import {
+  FABLE_ICON_GROUPS,
+  GameIcon,
+  ICON_COLORS,
+  ICON_GROUPS,
+  isFableIcon,
+  resolveIcon,
+  tileStyle,
+  type IconKind,
+} from './GameIcon';
 import { cx } from './primitives';
 import { t } from '../i18n';
 
+type IconPackId = 'classic' | 'fable';
+
+const ICON_PACKS: { id: IconPackId; label: string; groups: { label: string; icons: { id: string; label: string }[] }[] }[] = [
+  { id: 'classic', label: 'Классика', groups: ICON_GROUPS },
+  { id: 'fable', label: 'Второй пак', groups: FABLE_ICON_GROUPS },
+];
+
 /**
  * An entry's name with its icon beside it, as the combat bar shows it. A click on the icon opens
- * the picker under the row: colour, search and the pictures by group.
+ * the picker under the row: colour, pack tabs, search and the pictures by group.
  */
 export const IconNameField: React.FC<{
   kind: IconKind;
@@ -17,20 +33,27 @@ export const IconNameField: React.FC<{
   children: React.ReactNode;
 }> = ({ kind, iconName, color, onChange, children }) => {
   const [open, setOpen] = useState(false);
+  const [pack, setPack] = useState<IconPackId>(() => (isFableIcon(iconName) ? 'fable' : 'classic'));
   const [query, setQuery] = useState('');
   const current = resolveIcon(iconName, kind);
   const needle = query.trim().toLowerCase();
-  const groups = ICON_GROUPS.map((group) => ({
-    ...group,
-    icons: needle ? group.icons.filter((icon) => t(icon.label).toLowerCase().includes(needle)) : group.icons,
-  })).filter((group) => group.icons.length > 0);
+  const activePack = ICON_PACKS.find((p) => p.id === pack) ?? ICON_PACKS[0]!;
+  const groups = activePack.groups
+    .map((group) => ({
+      ...group,
+      icons: needle ? group.icons.filter((icon) => t(icon.label).toLowerCase().includes(needle)) : group.icons,
+    }))
+    .filter((group) => group.icons.length > 0);
 
   return (
     <div>
       <div className="flex items-end gap-3">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (!open) setPack(isFableIcon(iconName) ? 'fable' : 'classic');
+            setOpen((v) => !v);
+          }}
           aria-expanded={open}
           title="Иконка и цвет"
           className="ui-hud-slot ui-hud-slot--large ui-hud-slot--tile shrink-0"
@@ -86,6 +109,31 @@ export const IconNameField: React.FC<{
                   aria-label="Найти иконку"
                 />
               </div>
+
+              {/* Icon pack switcher tabs */}
+              <div role="tablist" aria-label="Наборы иконок" className="mt-2.5 flex items-center gap-1 border-b border-line/60 pb-2">
+                {ICON_PACKS.map((p) => {
+                  const active = p.id === activePack.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setPack(p.id)}
+                      className={cx(
+                        'rounded-md px-2.5 py-1 text-xs transition',
+                        active
+                          ? 'border border-frame/70 bg-accent/20 text-frame-bright'
+                          : 'border border-transparent text-ink-muted hover:text-ink',
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+
               <div className="ui-scroll mt-3 max-h-[15rem] space-y-3 overflow-y-auto pr-1">
                 {groups.map((group) => (
                   <section key={group.label}>

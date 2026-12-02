@@ -52,7 +52,7 @@ export const ActionShape: React.FC<{
 const PICK_HOLD = { onMouseEnter: () => undefined, onMouseLeave: () => undefined };
 
 /** What an icon is, what it costs and why it cannot be used now: everything to decide on a click. */
-const SlotHint: React.FC<{ slot: Slot; onUse?: () => void; onOpen?: () => void }> = ({ slot, onUse, onOpen }) => (
+export const SlotHint: React.FC<{ slot: Slot; onUse?: () => void; onOpen?: () => void }> = ({ slot, onUse, onOpen }) => (
   <>
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
