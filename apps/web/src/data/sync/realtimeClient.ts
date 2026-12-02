@@ -1,4 +1,4 @@
-import type { PartyMessageDto, TableRollCallDto, TableRollDto, WsClientMessage, WsServerMessage } from '@itd/schema';
+import type { MapCell, PartyMessageDto, TableRollCallDto, TableRollDto, WsClientMessage, WsServerMessage } from '@itd/schema';
 import { API_BASE, CLIENT_SESSION_ID } from '../api/client';
 
 const PING_INTERVAL_MS = 25_000;
@@ -12,6 +12,28 @@ export interface RealtimeHandlers {
   onConnected: () => void;
   /** A party the user sits at changed, or the user left it. */
   onPartyChanged: (partyId: string) => void;
+  /** A party's maps changed. */
+  onPartyMaps: (partyId: string) => void;
+  /** A token stepped across a map. */
+  onMapToken: (event: { partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }) => void;
+  /** Someone pinged a spot on a map. */
+  onMapPing: (event: { partyId: string; mapId: string; x: number; y: number; by: string }) => void;
+  /** Location title broadcast on a map. */
+  onMapTitle: (event: { partyId: string; mapId: string; title: string; subtitle: string }) => void;
+  /** Narrative text from a map trigger for this player. */
+  onMapTriggerText: (event: { partyId: string; mapId: string; triggerName: string; title: string; body: string }) => void;
+  /** Master confirmation prompt for a map trigger transfer. */
+  onMapTriggerTransfer: (event: {
+    partyId: string;
+    id: string;
+    mapId: string;
+    targetMapId: string;
+    targetMapName: string;
+    triggerName: string;
+    tokenId: string;
+    heroId: string;
+    heroName: string;
+  }) => void;
   /** Someone wrote at a party's table, to everyone or to this user. */
   onPartyMessage: (partyId: string, message: PartyMessageDto) => void;
   onPartyRoll: (partyId: string, roll: TableRollDto) => void;
@@ -98,6 +120,18 @@ export class RealtimeClient {
         this.handlers.onCharactersChanged();
       } else if (message.type === 'party.changed') {
         this.handlers.onPartyChanged(message.partyId);
+      } else if (message.type === 'party.maps') {
+        this.handlers.onPartyMaps(message.partyId);
+      } else if (message.type === 'map.token') {
+        this.handlers.onMapToken(message);
+      } else if (message.type === 'map.ping') {
+        this.handlers.onMapPing(message);
+      } else if (message.type === 'map.title') {
+        this.handlers.onMapTitle(message);
+      } else if (message.type === 'map.triggerText') {
+        this.handlers.onMapTriggerText(message);
+      } else if (message.type === 'map.triggerTransfer') {
+        this.handlers.onMapTriggerTransfer(message);
       } else if (message.type === 'party.message') {
         this.handlers.onPartyMessage(message.partyId, message.message);
       } else if (message.type === 'party.roll') {

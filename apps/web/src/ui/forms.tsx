@@ -13,6 +13,8 @@ import { t } from '../i18n';
 export interface SegmentOption<T extends string> {
   value: T;
   label: React.ReactNode;
+  /** Accessible name and tooltip, useful when `label` is an icon. */
+  title?: string;
   /** Colour token of the option when chosen (`act-bonus`, `danger`). */
   tone?: string;
 }
@@ -41,6 +43,8 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={selected}
+            aria-label={option.title}
+            title={option.title}
             onClick={() => onChange(option.value)}
             className="ui-segmented__option"
             style={selected && option.tone ? ({ '--segment-tone': `var(--c-${option.tone})` } as React.CSSProperties) : undefined}

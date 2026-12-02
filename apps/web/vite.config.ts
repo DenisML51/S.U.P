@@ -20,6 +20,8 @@ export default defineConfig({
   server: {
     port: 3000,
     strictPort: true,
+    // A container on a bind mount can miss quick successive writes; docker-compose.dev.yml polls instead.
+    watch: process.env.VITE_WATCH_POLL ? { usePolling: true, interval: 250 } : undefined,
     proxy: {
       '/api': { target: apiTarget, changeOrigin: false, ws: true },
     },

@@ -120,6 +120,48 @@
       "when": 1793103321725,
       "tag": "0016_retire_high_fantasy",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796182963467,
+      "tag": "0017_party_maps",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796187370576,
+      "tag": "0018_map_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796189915385,
+      "tag": "0019_map_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796191088794,
+      "tag": "0020_combat_map",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796193165889,
+      "tag": "0021_map_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796194874584,
+      "tag": "0022_map_fog",
+      "breakpoints": true
     }
   ]
 }

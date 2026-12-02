@@ -122,6 +122,8 @@ export interface CombatantEntry extends TurnEntry {
   npcCoc: PartyNpcRow['coc'];
   /** An NPC at 0 hit points: out of the fight (dead or down), its turns are passed over. */
   down: boolean;
+  /** Feet moved in the current turn. */
+  moved: number;
 }
 
 /** An investigator's best fighting or firearms skill: breaks a tie of DEX. */
@@ -142,6 +144,7 @@ export async function combatantsOf(db: Executor, partyId: string): Promise<Comba
       heroId: partyCombatants.heroId,
       npcId: partyCombatants.npcId,
       initiative: partyCombatants.initiative,
+      moved: partyCombatants.moved,
       joinedAt: partyCombatants.joinedAt,
       ownerId: partyHeroes.userId,
       heroInitiative: sql<number | null>`(${characters.summary} ->> 'initiative')::int`,
@@ -295,6 +298,7 @@ export class PartyQueries {
             phase: combat.phase,
             round: combat.round,
             currentCombatantId: combat.currentCombatantId,
+            mapId: combat.mapId ?? null,
             startedAt: combat.startedAt.toISOString(),
             combatants: turnOrder(combatants).flatMap((entry) => {
               const dto = combatantDto(entry, role, userId, heroesById, npcsById);
@@ -420,6 +424,7 @@ function combatantDto(
       hostile: false,
       initiative: entry.initiative,
       controlled: isMaster || own,
+      moved: entry.moved,
       vitals:
         isMaster || own
           ? {
@@ -445,6 +450,7 @@ function combatantDto(
     hostile: npc.disposition === 'hostile',
     initiative: entry.initiative,
     controlled: isMaster,
+    moved: entry.moved,
     vitals: isMaster
       ? { currentHP: npc.currentHp, maxHP: npc.maxHp, tempHP: 0, armorClass: npc.armorClass, conditions: npc.conditions ?? [] }
       : null,

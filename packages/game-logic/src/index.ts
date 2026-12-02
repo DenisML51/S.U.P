@@ -16,6 +16,7 @@ export * from './rules/d20';
 export * from './rules/damageRules';
 export * from './rules/currency';
 export * from './rules/dice';
+export * from './rules/grid';
 export * from './rules/health';
 export * from './rules/history';
 export * from './rules/inventory';
@@ -31,6 +32,7 @@ export * from './rules/sheet';
 export * from './rules/spells';
 export * from './rules/summary';
 export * from './rules/upgrade';
+export * from './rules/vision';
 
 // Rules systems (D&D 2024 and those to come) load on demand: see `systems`, and `@itd/game-logic/dnd`
 export * from './systems';

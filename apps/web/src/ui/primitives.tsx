@@ -131,6 +131,8 @@ IconButton.displayName = 'IconButton';
 export interface TabItem<T extends string> {
   id: T;
   label: React.ReactNode;
+  /** Accessible name and tooltip, useful when `label` is an icon. */
+  title?: string;
   /** How many entries the tab holds, shown after its name. */
   count?: number;
 }
@@ -158,6 +160,8 @@ export function Tabs<T extends string>({
           type="button"
           role="tab"
           aria-selected={item.id === value}
+          aria-label={item.title}
+          title={item.title}
           onClick={() => onChange(item.id)}
           className="ui-tabs__tab"
         >

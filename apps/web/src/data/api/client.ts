@@ -1,5 +1,23 @@
 import type {
+  CreateMapRequest,
+  CreateMarkRequest,
+  CreateTriggerRequest,
+  FogBrushRequest,
+  MapMarkDto,
+  MapTokenDto,
+  MapTriggerDto,
+  MoveTokenRequest,
+  PartyMapDto,
+  PingMapRequest,
+  PlaceTokenRequest,
+  ShowMapTitleRequest,
+  TransferTokensRequest,
+  UpdateMapRequest,
+  UpdateMarkRequest,
+  UpdateTokenRequest,
+  UpdateTriggerRequest,
   AddCombatantsRequest,
+  AdjustHeroHpRequest,
   AuthResponse,
   ChangePasswordRequest,
   CharacterRecordDto,
@@ -160,7 +178,9 @@ export const api = {
       apiClient.request<AuthResponse>('/me/password', { method: 'POST', body }),
   },
   assets: {
-    upload: (file: Blob) => apiClient.request<UploadedAsset>('/assets', { method: 'POST', file }),
+    /** `map`: kept at its size (up to 4096 px, larger is refused); art is shrunk to fit. */
+    upload: (file: Blob, purpose: 'art' | 'map' = 'art') =>
+      apiClient.request<UploadedAsset>(purpose === 'map' ? '/assets?purpose=map' : '/assets', { method: 'POST', file }),
   },
   characters: {
     pull: (since: string) => apiClient.request<SyncResponse>(`/characters?since=${encode(since)}`),
@@ -195,6 +215,8 @@ export const api = {
       apiClient.request<{ id: string }>(`/parties/${encode(id)}/heroes`, { method: 'POST', body: { characterId } }),
     setHeroHidden: (id: string, heroId: string, hidden: boolean) =>
       apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}`, { method: 'PATCH', body: { hidden } }),
+    adjustHeroHp: (id: string, heroId: string, body: AdjustHeroHpRequest) =>
+      apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}/hp`, { method: 'PATCH', body }),
     removeHero: (id: string, heroId: string) =>
       apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}`, { method: 'DELETE' }),
     createNpc: (id: string, body: CreateNpcRequest) =>
@@ -209,6 +231,49 @@ export const api = {
       apiClient.request<PartyMessagesDto>(`/parties/${encode(id)}/messages${before ? `?before=${encode(before)}` : ''}`),
     send: (id: string, body: string, recipientId: string | null) =>
       apiClient.request<PartyMessageDto>(`/parties/${encode(id)}/messages`, { method: 'POST', body: { body, recipientId } }),
+  },
+  maps: {
+    list: (partyId: string) => apiClient.request<PartyMapDto[]>(`/parties/${encode(partyId)}/maps`),
+    create: (partyId: string, body: CreateMapRequest) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps`, { method: 'POST', body }),
+    update: (partyId: string, mapId: string, body: UpdateMapRequest) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}`, { method: 'PATCH', body }),
+    duplicate: (partyId: string, mapId: string) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/duplicate`, { method: 'POST' }),
+    remove: (partyId: string, mapId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}`, { method: 'DELETE' }),
+    reorder: (partyId: string, ids: string[]) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/order`, { method: 'PUT', body: { ids } }),
+    placeToken: (partyId: string, mapId: string, body: PlaceTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/tokens`, { method: 'POST', body }),
+    updateToken: (partyId: string, tokenId: string, body: UpdateTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}`, { method: 'PATCH', body }),
+    moveToken: (partyId: string, tokenId: string, body: MoveTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}/position`, { method: 'PUT', body }),
+    transferTokens: (partyId: string, body: TransferTokensRequest) =>
+      apiClient.request<MapTokenDto[]>(`/parties/${encode(partyId)}/tokens/transfer`, { method: 'POST', body }),
+    removeToken: (partyId: string, tokenId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}`, { method: 'DELETE' }),
+    createMark: (partyId: string, mapId: string, body: CreateMarkRequest) =>
+      apiClient.request<MapMarkDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/marks`, { method: 'POST', body }),
+    updateMark: (partyId: string, markId: string, body: UpdateMarkRequest) =>
+      apiClient.request<MapMarkDto>(`/parties/${encode(partyId)}/marks/${encode(markId)}`, { method: 'PATCH', body }),
+    removeMark: (partyId: string, markId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/marks/${encode(markId)}`, { method: 'DELETE' }),
+    ping: (partyId: string, mapId: string, body: PingMapRequest) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/ping`, { method: 'POST', body }),
+    showTitle: (partyId: string, mapId: string, body: ShowMapTitleRequest = {}) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/title`, { method: 'POST', body }),
+    createTrigger: (partyId: string, mapId: string, body: CreateTriggerRequest) =>
+      apiClient.request<MapTriggerDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/triggers`, { method: 'POST', body }),
+    updateTrigger: (partyId: string, triggerId: string, body: UpdateTriggerRequest) =>
+      apiClient.request<MapTriggerDto>(`/parties/${encode(partyId)}/triggers/${encode(triggerId)}`, { method: 'PATCH', body }),
+    removeTrigger: (partyId: string, triggerId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/triggers/${encode(triggerId)}`, { method: 'DELETE' }),
+    brushFog: (partyId: string, mapId: string, body: FogBrushRequest) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/fog/brush`, { method: 'POST', body }),
+    resetFog: (partyId: string, mapId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/fog/reset`, { method: 'POST' }),
   },
   rolls: {
     list: (id: string) => apiClient.request<TableRollsDto>(`/parties/${encode(id)}/rolls`),

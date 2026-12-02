@@ -1,5 +1,6 @@
 import type {
   AddCombatantsRequest,
+  AdjustHeroHpRequest,
   CreateNpcRequest,
   CreatePartyRequest,
   InvitePreviewDto,
@@ -51,6 +52,7 @@ interface PartyState {
   removeHero(id: string, heroId: string): Promise<boolean>;
   /** The master shows one of their heroes to the players, or hides it again. */
   setHeroHidden(id: string, heroId: string, hidden: boolean): Promise<boolean>;
+  adjustHeroHp(id: string, heroId: string, input: AdjustHeroHpRequest): Promise<boolean>;
   createNpc(id: string, input: CreateNpcRequest): Promise<boolean>;
   updateNpc(id: string, npcId: string, input: UpdateNpcRequest): Promise<boolean>;
   removeNpc(id: string, npcId: string): Promise<boolean>;
@@ -240,6 +242,7 @@ export const usePartyStore = create<PartyState>((set, get) => {
     },
     removeHero: (id, heroId) => change(id, () => api.parties.removeHero(id, heroId)),
     setHeroHidden: (id, heroId, hidden) => change(id, () => api.parties.setHeroHidden(id, heroId, hidden)),
+    adjustHeroHp: (id, heroId, input) => change(id, () => api.parties.adjustHeroHp(id, heroId, input)),
     createNpc: (id, input) => change(id, () => api.parties.createNpc(id, input)),
     updateNpc: (id, npcId, input) => change(id, () => api.parties.updateNpc(id, npcId, input)),
     removeNpc: (id, npcId) => change(id, () => api.parties.removeNpc(id, npcId)),

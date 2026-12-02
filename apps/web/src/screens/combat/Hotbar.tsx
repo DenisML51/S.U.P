@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { spellBlocker } from '@itd/game-logic';
+import { parseRangeFeet, spellBlocker } from '@itd/game-logic';
 import type { ActionType, Character } from '@itd/schema';
 import { ACTION_TYPES } from '../../ui/actionTypes';
 import { CatalogIcon, GameIcon, tileStyle } from '../../ui/GameIcon';
@@ -237,12 +237,28 @@ const SlotPages: React.FC<{
  * Everything the hero can do, as icons in four panels: attacks, abilities, spells and items. A
  * click acts (rolls and pays), a right click opens the card, the hint above tells the rest.
  */
-export const Hotbar: React.FC<{ character: Character; inCombat: boolean }> = ({ character, inCombat }) => {
+export const Hotbar: React.FC<{
+  character: Character;
+  inCombat: boolean;
+  onHoverRange?: (feet: number | null) => void;
+}> = ({ character, inCombat, onHoverRange }) => {
   const slots = useMemo(() => buildSlots(character, inCombat), [character, inCombat]);
   const acts = useActs({ inCombat });
   const inventory = useInventory();
   const dialogs = useSheetDialogs();
   const { tip, bind, hold, show, clear } = useHudTip<Slot>();
+
+  useEffect(() => {
+    if (!onHoverRange) return;
+    const slot = tip?.value;
+    if (!slot) {
+      onHoverRange(null);
+      return;
+    }
+    const rangeFact = slot.facts.find(([label]) => label === 'Дистанция' || label === 'Дальность');
+    const feet = rangeFact ? parseRangeFeet(rangeFact[1]) : slot.kind === 'attack' ? 5 : null;
+    onHoverRange(feet && feet > 0 ? feet : null);
+  }, [tip, onHoverRange]);
   // Used by touch there is no right click and no hover hint, and a tap must not spend a spell slot
   // by accident: the first tap on an icon picks it and shows its hint with the buttons to use it or
   // open its card, a second tap on the picked icon uses it. With a mouse a click uses at once.

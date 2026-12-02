@@ -1,5 +1,19 @@
 import { sql } from 'drizzle-orm';
-import type { CharacterSummary, NpcCocStats, NpcDndAttack, TableCheck, TableDie } from '@itd/schema';
+import type {
+  CharacterSummary,
+  MapCell,
+  MapFogConfig,
+  MapGrid,
+  MapLight,
+  MapTriggerAction,
+  MapWall,
+  MarkData,
+  NpcCocStats,
+  NpcDndAttack,
+  TableCheck,
+  TableDie,
+  TokenCrop,
+} from '@itd/schema';
 import {
   type AnyPgColumn,
   bigint,
@@ -246,6 +260,156 @@ export const partyNpcs = pgTable(
   (t) => [index('party_npcs_party_id_idx').on(t.partyId)],
 );
 
+/**
+ * A party's map: a picture with a grid. Its size is the picture's, copied here so the grid can be
+ * checked without reading the image. A picture deleted by its owner leaves the map without one.
+ */
+export const partyMaps = pgTable(
+  'party_maps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The smaller line of the location title (the region, a date). */
+    subtitle: text('subtitle').notNull().default(''),
+    imageAssetId: uuid('image_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    grid: jsonb('grid').$type<MapGrid>().notNull(),
+    /** Where heroes moved onto the map stand first; `null`: the middle. */
+    entry: jsonb('entry').$type<MapCell>(),
+    /** Fog-of-war settings (enabled, wall/door colors, ambient light). */
+    fog: jsonb('fog')
+      .$type<MapFogConfig>()
+      .notNull()
+      .default({
+        enabled: false,
+        wallColor: '#d4a94e',
+        doorColor: '#4fa3c7',
+        ambientLight: 'dark',
+        darkRadiusFeet: 10,
+        dimRadiusFeet: 60,
+        brightRadiusFeet: 0,
+      }),
+    /** Master-only line-of-sight walls and doors. */
+    walls: jsonb('walls').$type<MapWall[]>().notNull().default([]),
+    /** Master-only light sources. */
+    lights: jsonb('lights').$type<MapLight[]>().notNull().default([]),
+    /** Place in the master's shelf of maps. */
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('party_maps_party_id_idx').on(t.partyId, t.position)],
+);
+
+/**
+ * A token standing on a party's map: a hero, an NPC, or a prop without a profile. Unique indexes on
+ * `hero_id` and `npc_id` enforce "one creature, one map" at the database level; deleting a map,
+ * removing a hero from the party or deleting an NPC lifts the token automatically.
+ */
+export const mapTokens = pgTable(
+  'map_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['hero', 'npc', 'prop'] }).notNull(),
+    heroId: uuid('hero_id').references(() => partyHeroes.id, { onDelete: 'cascade' }),
+    npcId: uuid('npc_id').references(() => partyNpcs.id, { onDelete: 'cascade' }),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    size: integer('size').notNull().default(1),
+    hidden: boolean('hidden').notNull().default(false),
+    imageAssetId: uuid('image_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    crop: jsonb('crop').$type<TokenCrop>(),
+    label: text('label').notNull().default(''),
+    icon: text('icon'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('map_tokens_party_map_idx').on(t.partyId, t.mapId),
+    uniqueIndex('map_tokens_hero_key').on(t.heroId),
+    uniqueIndex('map_tokens_npc_key').on(t.npcId),
+    check('map_tokens_size_range', sql`${t.size} BETWEEN 1 AND 4`),
+    check(
+      'map_tokens_kind_ref',
+      sql`(${t.kind} = 'hero' AND ${t.heroId} IS NOT NULL AND ${t.npcId} IS NULL) OR (${t.kind} = 'npc' AND ${t.npcId} IS NOT NULL AND ${t.heroId} IS NULL) OR (${t.kind} = 'prop' AND ${t.heroId} IS NULL AND ${t.npcId} IS NULL)`,
+    ),
+  ],
+);
+
+/** Persistent master marks on a map: icons, text labels, freehand pencil drawings and area shapes, with optional Markdown notes. */
+export const mapMarks = pgTable(
+  'map_marks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['icon', 'label', 'drawing', 'shape'] }).notNull(),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    data: jsonb('data').$type<MarkData>().notNull(),
+    note: text('note').notNull().default(''),
+    hidden: boolean('hidden').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('map_marks_party_map_idx').on(t.partyId, t.mapId)],
+);
+
+/** Master-only rectangular trigger regions on a map that fire when a player's hero steps into them. */
+export const mapTriggers = pgTable(
+  'map_triggers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    actions: jsonb('actions').$type<MapTriggerAction[]>().notNull().default([]),
+    repeat: boolean('repeat').notNull().default(false),
+    firedFor: uuid('fired_for').array().notNull().default(sql`'{}'::uuid[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('map_triggers_party_map_idx').on(t.partyId, t.mapId),
+    check('map_triggers_dims_positive', sql`${t.width} >= 1 AND ${t.height} >= 1`),
+  ],
+);
+
+/** Explored fog-of-war cells per hero on a map (bitmask packed in bytea). */
+export const mapExplored = pgTable(
+  'map_explored',
+  {
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    heroId: uuid('hero_id')
+      .notNull()
+      .references(() => partyHeroes.id, { onDelete: 'cascade' }),
+    cells: bytea('cells').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.heroId] }), index('map_explored_map_id_idx').on(t.mapId)],
+);
+
 /** The party's fight, while one goes on. */
 export const partyCombats = pgTable('party_combats', {
   partyId: uuid('party_id')
@@ -262,6 +426,8 @@ export const partyCombats = pgTable('party_combats', {
    * hero seated mid-fight does not change them. `null`: a fight started before they were kept.
    */
   rules: text('rules'),
+  /** Map the fight is bound to, if any. */
+  mapId: uuid('map_id').references(() => partyMaps.id, { onDelete: 'set null' }),
 });
 
 /** One side of the fight: a party hero or an NPC, gone with them. */
@@ -275,6 +441,8 @@ export const partyCombatants = pgTable(
     heroId: uuid('hero_id').references(() => partyHeroes.id, { onDelete: 'cascade' }),
     npcId: uuid('npc_id').references(() => partyNpcs.id, { onDelete: 'cascade' }),
     initiative: integer('initiative'),
+    /** Feet spent walking in the current turn (reset on turn change). */
+    moved: integer('moved').notNull().default(0),
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -333,3 +501,7 @@ export type RefreshTokenRow = typeof refreshTokens.$inferSelect;
 export type CharacterRow = typeof characters.$inferSelect;
 export type PartyRow = typeof parties.$inferSelect;
 export type PartyNpcRow = typeof partyNpcs.$inferSelect;
+export type PartyMapRow = typeof partyMaps.$inferSelect;
+export type MapTokenRow = typeof mapTokens.$inferSelect;
+export type MapMarkRow = typeof mapMarks.$inferSelect;
+export type MapTriggerRow = typeof mapTriggers.$inferSelect;

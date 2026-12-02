@@ -3,13 +3,16 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { initiativeModifier, resetTurn } from '@itd/game-logic';
 import type { Character } from '@itd/schema';
 import { useCharacterStore } from '../../store/useCharacterStore';
+import { usePartyMaps } from '../../store/useMapStore';
 import { useTableOfCharacter } from '../../store/usePartyStore';
 import { useNavStore } from '../../store/useNavStore';
 import { useSessionStore } from '../../store/useSessionStore';
+import { PlayerMapBackdrop } from '../map/PlayerMapBackdrop';
 import { CombatChat } from '../party/CombatChat';
 import { PartyCombatBar } from '../party/PartyCombatBar';
 import { useTurnLock } from '../party/useTurnLock';
 import { useFollowTurn } from '../party/useFollowTurn';
+import { GameIcon } from '../../ui/GameIcon';
 import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { Button, IconButton } from '../../ui/primitives';
 import { IconClose, IconDice, IconExit, IconHistory, IconPrev, IconSettings } from '../../ui/icons';
@@ -81,10 +84,15 @@ const CombatLog: React.FC<{ character: Character }> = ({ character }) => {
   );
 };
 
-const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> = ({
-  character,
-  onOpenSettings,
-}) => {
+const CombatHud: React.FC<{
+  character: Character;
+  hasMap: boolean;
+  followTurn: boolean;
+  onToggleFollowTurn: () => void;
+  onFocusHero: () => void;
+  onHoverRange: (feet: number | null) => void;
+  onOpenSettings: () => void;
+}> = ({ character, hasMap, followTurn, onToggleFollowTurn, onFocusHero, onHoverRange, onOpenSettings }) => {
   const setViewMode = useCharacterStore((s) => s.setViewMode);
   const goToCharacterList = useCharacterStore((s) => s.goToCharacterList);
   const go = useNavStore((s) => s.go);
@@ -192,9 +200,16 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
   );
   const hotbar = (
     <div className={locked ? 'ui-turn-locked' : undefined}>
-      <Hotbar character={character} inCombat={inCombat} />
+      <Hotbar character={character} inCombat={inCombat} onHoverRange={hasMap ? onHoverRange : undefined} />
     </div>
   );
+
+  const goTable = party
+    ? () => {
+        goToCharacterList();
+        go({ screen: 'party', partyId: party.id });
+      }
+    : undefined;
 
   if (!desktop)
     return (
@@ -205,6 +220,8 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
         chat={party && <CombatChat party={party} userId={userId} />}
         stats={stats}
         hotbar={hotbar}
+        onBack={goTable ?? (() => setViewMode('tabs'))}
+        backLabel={goTable ? 'К столу' : 'К листу'}
         onSheet={() => setViewMode('tabs')}
         onDice={() => dialogs.open({ kind: 'dice' })}
         onOpenSettings={onOpenSettings}
@@ -214,26 +231,48 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
   return (
     <>
       <motion.header
-        className="relative z-10 flex h-16 items-center gap-4 px-6"
+        className="pointer-events-none relative z-10 flex h-16 items-center gap-4 px-6"
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={ENTER}
       >
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={<IconPrev width={16} height={16} />}
-          onClick={() => setViewMode('tabs')}
-        >
-          Лист
-        </Button>
-        <div className="min-w-0">
-          <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
-          <div className="text-xs text-ink-faint">{character.level} уровень</div>
+        <div className="pointer-events-auto flex items-center gap-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<IconPrev width={16} height={16} />}
+            onClick={goTable ?? (() => setViewMode('tabs'))}
+          >
+            {goTable ? 'К столу' : 'Лист'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => setViewMode('tabs')}
+            title="Открыть лист персонажа"
+            className="min-w-0 text-left transition hover:opacity-80"
+          >
+            <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
+            <div className="text-xs text-ink-faint">{character.level} уровень</div>
+          </button>
         </div>
-        <div className="absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="pointer-events-auto absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
+        <div className="pointer-events-auto ml-auto flex items-center gap-1">
           <SyncStatus className="mr-2" />
+          {hasMap && inCombat && (
+            <Button
+              size="sm"
+              variant={followTurn ? 'primary' : 'ghost'}
+              onClick={onToggleFollowTurn}
+              title="Камера следует за тем, чей ход"
+            >
+              За ходом
+            </Button>
+          )}
+          {hasMap && (
+            <IconButton label="К моему герою" onClick={onFocusHero}>
+              <GameIcon name="compass" kind="item" size={20} />
+            </IconButton>
+          )}
           {toTable}
           <IconButton label="Кубики" onClick={() => dialogs.open({ kind: 'dice' })}>
             <IconDice width={20} height={20} />
@@ -245,7 +284,7 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
       </motion.header>
 
       <motion.aside
-        className="absolute right-6 top-20 z-10 w-[22rem]"
+        className="pointer-events-none absolute right-6 top-20 z-10 w-[22rem]"
         initial={{ opacity: 0, x: 16 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ ...ENTER, delay: 0.1 }}
@@ -256,7 +295,7 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
       {/* The table's talk, folded to its last lines, opens without leaving the fight. */}
       {party && (
         <motion.div
-          className="absolute left-6 top-20 z-20 w-[24rem]"
+          className="pointer-events-auto absolute left-6 top-20 z-20 w-[24rem]"
           initial={{ opacity: 0, x: -16 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ ...ENTER, delay: 0.1 }}
@@ -266,18 +305,20 @@ const CombatHud: React.FC<{ character: Character; onOpenSettings: () => void }> 
       )}
 
       <motion.div
-        className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-center gap-4 px-6 pb-5"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-center gap-4 px-6 pb-5"
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ ...ENTER, delay: 0.05 }}
       >
-        <VitalBars character={character} />
+        <div className="pointer-events-auto">
+          <VitalBars character={character} />
+        </div>
         {/* The turn's actions stand over the hero's face. */}
-        <div className="flex flex-col items-center gap-2">
+        <div className="pointer-events-auto flex flex-col items-center gap-2">
           <ActionTokens character={character} />
           <Portrait character={character} />
         </div>
-        <div className="flex min-w-0 max-w-[76rem] flex-1 flex-col gap-2.5">
+        <div className="pointer-events-auto flex min-w-0 max-w-[76rem] flex-1 flex-col gap-2.5">
           {stats}
           {hotbar}
           <ExperienceBar character={character} />
@@ -299,10 +340,12 @@ const NarrowHud: React.FC<{
   chat: React.ReactNode;
   stats: React.ReactNode;
   hotbar: React.ReactNode;
+  onBack: () => void;
+  backLabel: string;
   onSheet: () => void;
   onDice: () => void;
   onOpenSettings: () => void;
-}> = ({ character, fight, toTable, chat, stats, hotbar, onSheet, onDice, onOpenSettings }) => {
+}> = ({ character, fight, toTable, chat, stats, hotbar, onBack, backLabel, onSheet, onDice, onOpenSettings }) => {
   const [log, setLog] = useState(false);
   return (
     <motion.div
@@ -312,13 +355,18 @@ const NarrowHud: React.FC<{
       transition={ENTER}
     >
       <header className="flex shrink-0 items-center gap-1 border-b border-line/70 bg-bg/60 px-4 py-1.5 backdrop-blur-sm">
-        <IconButton label="К листу" size={40} onClick={onSheet} className="-ml-2 shrink-0">
+        <IconButton label={backLabel} size={40} onClick={onBack} className="-ml-2 shrink-0">
           <IconPrev width={20} height={20} />
         </IconButton>
-        <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={onSheet}
+          title="Открыть лист персонажа"
+          className="min-w-0 flex-1 text-left transition hover:opacity-80"
+        >
           <div className="ui-display truncate text-lg leading-tight text-ink">{character.name}</div>
           <div className="text-xs text-ink-faint">{character.level} уровень</div>
-        </div>
+        </button>
         <IconButton label="Журнал боя" size={40} onClick={() => setLog(true)} className="shrink-0">
           <IconHistory width={20} height={20} />
         </IconButton>
@@ -375,23 +423,63 @@ const NarrowHud: React.FC<{
  */
 export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSettings }) => {
   const character = useCharacterStore((s) => s.character);
+  const userId = useSessionStore((s) => s.user?.id);
+  const desktop = useAtLeast('desktop');
+  const [focusNonce, setFocusNonce] = useState(0);
+  const [rangeFeet, setRangeFeet] = useState<number | null>(null);
+  const [followTurn, setFollowTurn] = useState(false);
   // While the party's table is open (a session or a fight running) the fight is in the party's world,
   // whatever the hero's own setting; between sessions the hero is on their own, in their own world.
-  const { listed, atTable } = useTableOfCharacter(character?.id);
+  const { party, listed, atTable } = useTableOfCharacter(character?.id);
   const setting = listed && atTable ? listed.setting : settingOf(character);
   useDocumentSetting(setting);
 
+  // Watch the party's maps while a session is open; desktop shows the map the hero stands on.
+  const maps = usePartyMaps(party?.sessionStartedAt ? party.id : undefined, party?.sessionStartedAt);
+  const heroSeat = party?.heroes.find((h) => h.characterId === character?.id);
+  const heroPlacement =
+    desktop && party?.sessionStartedAt && heroSeat && maps
+      ? (() => {
+          for (const map of maps) {
+            const token = map.tokens.find((t) => t.kind === 'hero' && t.heroId === heroSeat.id);
+            if (token) return { map, token };
+          }
+          return null;
+        })()
+      : null;
+
   // Messages rise above the combat bar instead of covering it; a narrow screen has the bar in the
   // page's flow, not pinned to the bottom.
-  useToastOffset('22rem', useAtLeast('desktop'));
+  useToastOffset('22rem', desktop);
   if (!character) return null;
 
   return (
     <SheetDialogsProvider>
       <SettingScope setting={setting} className="relative h-screen overflow-clip bg-bg max-lg:h-dvh">
-        {/* The setting's atmosphere (a world's own scenery) behind the bar, not the hero's art. */}
-        <SettingBackdrop setting={setting} strength={0.85} frame={false} />
-        <CombatHud character={character} onOpenSettings={onOpenSettings} />
+        {heroPlacement && party ? (
+          <PlayerMapBackdrop
+            party={party}
+            character={character}
+            map={heroPlacement.map}
+            heroTokenId={heroPlacement.token.id}
+            userId={userId}
+            focusNonce={focusNonce}
+            rangeFeet={rangeFeet}
+            followTurn={followTurn}
+          />
+        ) : (
+          /* The setting's atmosphere (a world's own scenery) behind the bar, not the hero's art. */
+          <SettingBackdrop setting={setting} strength={0.85} frame={false} />
+        )}
+        <CombatHud
+          character={character}
+          hasMap={heroPlacement !== null}
+          followTurn={followTurn}
+          onToggleFollowTurn={() => setFollowTurn((v) => !v)}
+          onFocusHero={() => setFocusNonce(Date.now())}
+          onHoverRange={setRangeFeet}
+          onOpenSettings={onOpenSettings}
+        />
         <SheetDialogHost />
         <SlotPrompt />
         <AmountPrompt />

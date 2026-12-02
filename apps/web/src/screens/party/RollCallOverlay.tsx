@@ -14,6 +14,7 @@ import { calledHero, useRollCallStore, type PendingCall } from '../../store/useR
 import { usePartyStore } from '../../store/usePartyStore';
 import { announceRoll } from '../../store/useTableRollStore';
 import { CheckPanel, type CheckPart } from '../../ui/CheckPanel';
+import { GameIcon, type GameIconId } from '../../ui/GameIcon';
 import { Button, cx } from '../../ui/primitives';
 import { SettingScope } from '../../ui/theme/SettingScope';
 
@@ -90,6 +91,7 @@ const AFTER_THROW_MS = 4200;
  */
 const CallPlate: React.FC<{ call: PendingCall }> = ({ call }) => {
   const dismiss = useRollCallStore((s) => s.dismiss);
+  const defer = useRollCallStore((s) => s.defer);
   const setting = usePartyStore((s) => s.list?.find((party) => party.id === call.partyId)?.setting);
   const [hero, setHero] = useState<Character | null | undefined>(undefined);
   const [thrown, setThrown] = useState<{ dice: TableDie[]; check: TableCheck } | null>(null);
@@ -147,7 +149,7 @@ const CallPlate: React.FC<{ call: PendingCall }> = ({ call }) => {
         size="sm"
         className={cx(thrown && 'invisible')}
         disabled={!!thrown}
-        onClick={() => dismiss(call)}
+        onClick={() => defer(call)}
       >
         Не сейчас
       </Button>
@@ -155,24 +157,85 @@ const CallPlate: React.FC<{ call: PendingCall }> = ({ call }) => {
   );
 };
 
-/** The first of the calls waiting for this player, over everything, wherever they are in the app. */
+function callIcon(call: PendingCall): GameIconId {
+  if (call.kind === 'skill' && call.key) {
+    const def = SKILLS_LIST.find((s) => s.id === call.key);
+    if (def && def.attribute in ABILITY_ICON) return ABILITY_ICON[def.attribute as AttributeId] as GameIconId;
+  }
+  if ((call.kind === 'save' || call.kind === 'ability') && call.key && call.key in ABILITY_ICON) {
+    return ABILITY_ICON[call.key as AttributeId] as GameIconId;
+  }
+  return 'rolling-dices';
+}
+
+function callLabel(call: PendingCall): string {
+  if (call.title) return call.title;
+  if (call.kind === 'skill' && call.key) {
+    return SKILLS_LIST.find((s) => s.id === call.key)?.name ?? 'Проверка навыка';
+  }
+  if (call.key && call.key in ABILITY_GENITIVE) {
+    const gen = ABILITY_GENITIVE[call.key as AttributeId];
+    return call.kind === 'save' ? `Спасбросок ${gen}` : `Проверка ${gen}`;
+  }
+  return 'Бросок к20';
+}
+
+/**
+ * The first active call waiting for this player, over everything, wherever they are in the app,
+ * plus a right-edge icon dock for any calls the player deferred with "Не сейчас".
+ */
 export const RollCallOverlay: React.FC = () => {
-  const call = useRollCallStore((s) => s.calls[0]);
+  const calls = useRollCallStore((s) => s.calls);
+  const reopen = useRollCallStore((s) => s.reopen);
+  const active = calls.find((c) => !c.deferred);
+  const deferred = calls.filter((c) => c.deferred);
+
   return (
-    <AnimatePresence>
-      {call && (
-        <motion.div
-          key={`${call.id}:${call.heroId}`}
-          className="fixed inset-0 z-[75] grid place-items-center overflow-y-auto bg-[rgb(var(--c-bg-deep)/0.72)] py-6 backdrop-blur-[3px]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { duration: 0.25 } }}
-          exit={{ opacity: 0, transition: { duration: 0.4 } }}
-          role="dialog"
-          aria-label="Мастер просит бросок"
+    <>
+      <AnimatePresence>
+        {active && (
+          <motion.div
+            key={`${active.id}:${active.heroId}`}
+            className="fixed inset-0 z-[75] grid place-items-center overflow-y-auto bg-[rgb(var(--c-bg-deep)/0.72)] py-6 backdrop-blur-[3px]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.25 } }}
+            exit={{ opacity: 0, transition: { duration: 0.4 } }}
+            role="dialog"
+            aria-label="Мастер просит бросок"
+          >
+            <CallPlate call={active} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {deferred.length > 0 && (
+        <div
+          className="fixed right-3 top-1/2 z-[74] flex -translate-y-1/2 flex-col gap-2"
+          aria-label="Отложенные броски"
         >
-          <CallPlate call={call} />
-        </motion.div>
+          {deferred.map((item) => {
+            const label = callLabel(item);
+            const tooltip = `${label} · ${item.heroName}${item.target !== null ? ` (СЛ ${item.target})` : ''}`;
+            return (
+              <button
+                key={`${item.id}:${item.heroId}`}
+                type="button"
+                onClick={() => reopen(item)}
+                title={tooltip}
+                aria-label={tooltip}
+                className="group relative grid h-12 w-12 place-items-center rounded-full border-2 border-frame-bright bg-surface/95 text-frame-bright shadow-lg backdrop-blur transition hover:scale-105 hover:bg-frame/20"
+              >
+                <GameIcon name={callIcon(item)} kind="item" size={22} />
+                {item.target !== null && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full border border-frame-bright/80 bg-bg px-1.5 text-[10px] font-bold leading-4 text-ink">
+                    {item.target}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       )}
-    </AnimatePresence>
+    </>
   );
 };

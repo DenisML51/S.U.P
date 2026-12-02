@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import type { PartyDto } from '@itd/schema';
+import type { PartyDto, PartyMapDto } from '@itd/schema';
 import { assetUrl } from '../../data/api/client';
 import { usePartyStore } from '../../store/usePartyStore';
 import { Dialog } from '../../ui/Dialog';
@@ -24,8 +24,10 @@ interface Candidate {
 export const StartCombatDialog: React.FC<{
   open: boolean;
   party: PartyDto;
+  /** When started from a map, pre-picks only creatures standing on it and binds the fight to it. */
+  map?: PartyMapDto | null;
   onClose: () => void;
-}> = ({ open, party, onClose }) => {
+}> = ({ open, party, map = null, onClose }) => {
   const startCombat = usePartyStore((s) => s.startCombat);
   const addCombatants = usePartyStore((s) => s.addCombatants);
   const joining = party.combat !== null;
@@ -33,6 +35,8 @@ export const StartCombatDialog: React.FC<{
   const { heroes, npcs } = useMemo(() => {
     const inFight = new Set(party.combat?.combatants.map((c) => c.refId) ?? []);
     const owners = new Map(party.members.map((m) => [m.userId, m.displayName]));
+    const onMapHeroes = map ? new Set(map.tokens.filter((t) => t.kind === 'hero' && t.heroId).map((t) => t.heroId!)) : null;
+    const onMapNpcs = map ? new Set(map.tokens.filter((t) => t.kind === 'npc' && t.npcId).map((t) => t.npcId!)) : null;
     return {
       heroes: party.heroes
         .filter((hero) => !inFight.has(hero.id))
@@ -46,7 +50,7 @@ export const StartCombatDialog: React.FC<{
             : hero.ownerId === party.masterId
               ? 'мастер'
               : (owners.get(hero.ownerId) ?? ''),
-          ready: !hero.hidden,
+          ready: onMapHeroes ? onMapHeroes.has(hero.id) : !hero.hidden,
         })),
       npcs: (party.npcs ?? [])
         .filter((npc) => !inFight.has(npc.id))
@@ -56,10 +60,10 @@ export const StartCombatDialog: React.FC<{
           portrait: npc.portraitAssetId,
           note: `${npc.disposition === 'hostile' ? 'враг' : 'союзник'} · ${npc.currentHP}/${npc.maxHP} хитов`,
           // One already down does not rise for the next fight by itself.
-          ready: npc.currentHP > 0,
+          ready: onMapNpcs ? onMapNpcs.has(npc.id) && npc.currentHP > 0 : npc.currentHP > 0,
         })),
     };
-  }, [party]);
+  }, [party, map]);
 
   // Ticked to start: the players' heroes, the master's shown ones and NPCs still standing.
   const [picked, setPicked] = useState<Set<string>>(() =>
@@ -74,7 +78,11 @@ export const StartCombatDialog: React.FC<{
     });
 
   const submit = async () => {
-    const body = { heroIds: heroes.filter((h) => picked.has(h.id)).map((h) => h.id), npcIds: npcs.filter((n) => picked.has(n.id)).map((n) => n.id) };
+    const body = {
+      heroIds: heroes.filter((h) => picked.has(h.id)).map((h) => h.id),
+      npcIds: npcs.filter((n) => picked.has(n.id)).map((n) => n.id),
+      ...(map && !joining ? { mapId: map.id } : {}),
+    };
     setBusy(true);
     const done = joining ? await addCombatants(party.id, body) : await startCombat(party.id, body);
     setBusy(false);

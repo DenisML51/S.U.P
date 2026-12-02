@@ -16,6 +16,8 @@ import { AuthService } from './modules/auth/auth.service';
 import { AccessTokenSigner } from './modules/auth/crypto';
 import { characterRoutes } from './modules/characters/characters.routes';
 import { CharactersService } from './modules/characters/characters.service';
+import { mapRoutes } from './modules/maps/maps.routes';
+import { MapsService } from './modules/maps/maps.service';
 import { CombatService } from './modules/parties/combat.service';
 import { MessagesService } from './modules/parties/messages.service';
 import { RollsService } from './modules/parties/rolls.service';
@@ -36,6 +38,7 @@ export interface AppServices {
   assets: AssetsService;
   characters: CharactersService;
   parties: PartiesService;
+  maps: MapsService;
   combat: CombatService;
   partyQueries: PartyQueries;
   messages: MessagesService;
@@ -64,6 +67,7 @@ export function createServices(config: Config, { db, sql }: DatabaseConnection):
     }),
     characters: new CharactersService(db, notifier, [parties]),
     parties,
+    maps: new MapsService(db, partyAccess),
     combat,
     partyQueries: new PartyQueries(db),
     messages: new MessagesService(db, notifier),
@@ -142,6 +146,7 @@ export async function buildApp(
         messages: services.messages,
         rolls: services.rolls,
       });
+      await api.register(mapRoutes, { auth: services.auth, maps: services.maps });
       await api.register(assetRoutes, { auth: services.auth, assets: services.assets });
       await api.register(realtimeRoutes, { auth: services.auth, hub: services.hub, presence: services.presence });
     },

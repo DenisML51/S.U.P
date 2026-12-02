@@ -145,6 +145,15 @@ export type AddPartyHeroRequest = z.input<typeof AddPartyHeroRequestSchema>;
 export const UpdatePartyHeroRequestSchema = z.object({ hidden: z.boolean() });
 export type UpdatePartyHeroRequest = z.input<typeof UpdatePartyHeroRequestSchema>;
 
+/** The master deals damage to or heals a seated hero directly from the map or combat tracker. */
+export const AdjustHeroHpRequestSchema = z
+  .object({
+    delta: z.number().int().min(-9999).max(9999).optional(),
+    currentHP: z.number().int().min(0).max(9999).optional(),
+  })
+  .refine((v) => v.delta !== undefined || v.currentHP !== undefined, 'Укажите изменение хитов');
+export type AdjustHeroHpRequest = z.input<typeof AdjustHeroHpRequestSchema>;
+
 const hp = z.number().int().min(-9999).max(9999);
 
 /** Which side an NPC stands on: against the heroes, or with them. */
@@ -252,7 +261,10 @@ const ParticipantsSchema = z.object({
 });
 
 /** Who enters the fight; everyone rolls initiative before the first round. */
-export const StartCombatRequestSchema = ParticipantsSchema.refine(
+export const StartCombatRequestSchema = ParticipantsSchema.extend({
+  /** Map the fight takes place on, if any. */
+  mapId: z.uuid().nullable().optional(),
+}).refine(
   (value) => value.heroIds.length + value.npcIds.length > 0,
   'В бою должен быть хотя бы один участник',
 );
@@ -372,6 +384,8 @@ export interface CombatantDto {
   controlled: boolean;
   /** Hit points, armour and what weighs on it, when the viewer may see them. */
   vitals: CombatantVitalsDto | null;
+  /** Feet moved during the current turn (resets when the turn advances). */
+  moved: number;
 }
 
 export interface CombatantVitalsDto {
@@ -390,6 +404,8 @@ export interface CombatDto {
   phase: CombatPhase;
   round: number;
   currentCombatantId: string | null;
+  /** Map the fight is bound to, if started on a map. */
+  mapId: string | null;
   /** In turn order: highest initiative first, those still to roll at the end. */
   combatants: CombatantDto[];
   startedAt: string;

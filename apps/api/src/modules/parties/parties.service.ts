@@ -1,10 +1,13 @@
 import { randomInt } from 'node:crypto';
+import { summarizeCharacter } from '@itd/game-logic';
 import {
   INVITE_CODE_ALPHABET,
   INVITE_CODE_LENGTH,
   PARTY_LIMITS,
   heroRules,
+  migrateCharacter,
   npcMinHP,
+  type AdjustHeroHpRequestSchema,
   type CreateNpcRequestSchema,
   type NpcCocStats,
   type PartyRules,
@@ -12,7 +15,7 @@ import {
   type UpdateNpcRequestSchema,
   type UpdatePartyRequestSchema,
 } from '@itd/schema';
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database, Transaction } from '../../db/client';
 import {
@@ -23,6 +26,7 @@ import {
   partyHeroes,
   partyMembers,
   partyNpcs,
+  users,
 } from '../../db/schema';
 import { conflictError, forbidden, notFound, validationError } from '../../lib/errors';
 import { isUniqueViolation } from '../../lib/postgres';
@@ -35,6 +39,7 @@ type CreateParty = z.output<typeof CreatePartyRequestSchema>;
 type UpdateParty = z.output<typeof UpdatePartyRequestSchema>;
 type CreateNpc = z.output<typeof CreateNpcRequestSchema>;
 type UpdateNpc = z.output<typeof UpdateNpcRequestSchema>;
+type AdjustHeroHp = z.output<typeof AdjustHeroHpRequestSchema>;
 
 const INVITE_ATTEMPTS = 5;
 /** Leaving the table (or taking one's hero from it) is allowed between sessions too. */
@@ -334,6 +339,73 @@ export class PartiesService implements CharacterChangeListener {
         .returning({ id: partyHeroes.id });
       if (!hero) throw notFound('Герой мастера не найден');
     });
+  }
+
+  /** The master adjusts a seated hero's HP (damage absorbs tempHP first) and pushes the updated sheet to its owner. */
+  async adjustHeroHp(userId: string, partyId: string, heroId: string, input: AdjustHeroHp): Promise<void> {
+    const syncInfo = await this.access.change(userId, partyId, 'master', async ({ tx }) => {
+      const [hero] = await tx
+        .select({ userId: partyHeroes.userId, characterId: partyHeroes.characterId })
+        .from(partyHeroes)
+        .where(and(eq(partyHeroes.id, heroId), eq(partyHeroes.partyId, partyId)));
+      if (!hero) throw notFound('Герой за столом не найден');
+
+      const [sheet] = await tx
+        .select()
+        .from(characters)
+        .where(and(eq(characters.userId, hero.userId), eq(characters.id, hero.characterId), isNull(characters.deletedAt)))
+        .for('update');
+      if (!sheet) throw notFound('Персонаж не найден');
+
+      const doc = migrateCharacter(sheet.data);
+      let nextHP = doc.currentHP;
+      let nextTemp = doc.tempHP ?? 0;
+      if (input.currentHP !== undefined) {
+        nextHP = Math.max(0, Math.min(doc.maxHP, input.currentHP));
+      } else if (input.delta !== undefined) {
+        if (input.delta < 0) {
+          let dmg = -input.delta;
+          if (nextTemp > 0) {
+            const absorbed = Math.min(nextTemp, dmg);
+            nextTemp -= absorbed;
+            dmg -= absorbed;
+          }
+          nextHP = Math.max(0, nextHP - dmg);
+        } else {
+          nextHP = Math.min(doc.maxHP, nextHP + input.delta);
+        }
+      }
+      if (nextHP === doc.currentHP && nextTemp === (doc.tempHP ?? 0)) return null;
+
+      const [u] = await tx
+        .update(users)
+        .set({ changeCounter: sql`${users.changeCounter} + 1` })
+        .where(eq(users.id, hero.userId))
+        .returning({ changeCounter: users.changeCounter });
+      const cursor = u!.changeCounter;
+      const nextDoc = { ...doc, currentHP: nextHP, tempHP: nextTemp };
+
+      await tx
+        .update(characters)
+        .set({
+          revision: sheet.revision + 1,
+          changeSeq: cursor,
+          data: nextDoc,
+          summary: summarizeCharacter(nextDoc),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(characters.userId, hero.userId), eq(characters.id, hero.characterId)));
+
+      return { ownerId: hero.userId, cursor };
+    });
+
+    if (syncInfo) {
+      this.access.publish([syncInfo.ownerId], {
+        type: 'characters.changed',
+        cursor: syncInfo.cursor.toString(),
+        originSessionId: null,
+      });
+    }
   }
 
   // ------------------------------------------------------------------------------------------

@@ -5,3 +5,4 @@ export * from './migrations';
 export * from './merge';
 export * from './api';
 export * from './party';
+export * from './map';
