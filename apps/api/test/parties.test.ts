@@ -1019,4 +1019,23 @@ describe('sessions', () => {
     // Still at the table, without a hero, until they leave too.
     expect((await view(app, master, partyId)).members.map((m) => m.userId)).toContain(player.user.id);
   });
+
+  it('lets the master adjust a seated player hero HP and syncs it to the player', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId, playerHero } = await table(app);
+    const seated = (await view(app, master, partyId)).heroes.find((h) => h.characterId === playerHero.id)!;
+    const beforeHp = seated.vitals!.currentHP;
+
+    expect((await call(app, player, 'PATCH', `/parties/${partyId}/heroes/${seated.id}/hp`, { delta: -3 })).statusCode).toBe(403);
+    const dmg = await call(app, master, 'PATCH', `/parties/${partyId}/heroes/${seated.id}/hp`, { delta: -4 });
+    expect(dmg.statusCode).toBe(204);
+
+    const after = (await view(app, master, partyId)).heroes.find((h) => h.id === seated.id)!;
+    expect(after.vitals!.currentHP).toBe(Math.max(0, beforeHp - 4));
+
+    const heal = await call(app, master, 'PATCH', `/parties/${partyId}/heroes/${seated.id}/hp`, { delta: 2 });
+    expect(heal.statusCode).toBe(204);
+    const healed = (await view(app, master, partyId)).heroes.find((h) => h.id === seated.id)!;
+    expect(healed.vitals!.currentHP).toBe(Math.max(0, beforeHp - 4) + 2);
+  });
 });
