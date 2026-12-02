@@ -12,6 +12,8 @@ export interface RealtimeHandlers {
   onConnected: () => void;
   /** A party the user sits at changed, or the user left it. */
   onPartyChanged: (partyId: string) => void;
+  /** A party's maps changed. */
+  onPartyMaps: (partyId: string) => void;
   /** Someone wrote at a party's table, to everyone or to this user. */
   onPartyMessage: (partyId: string, message: PartyMessageDto) => void;
   onPartyRoll: (partyId: string, roll: TableRollDto) => void;
@@ -98,6 +100,8 @@ export class RealtimeClient {
         this.handlers.onCharactersChanged();
       } else if (message.type === 'party.changed') {
         this.handlers.onPartyChanged(message.partyId);
+      } else if (message.type === 'party.maps') {
+        this.handlers.onPartyMaps(message.partyId);
       } else if (message.type === 'party.message') {
         this.handlers.onPartyMessage(message.partyId, message.message);
       } else if (message.type === 'party.roll') {

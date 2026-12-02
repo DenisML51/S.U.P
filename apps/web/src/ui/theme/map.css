@@ -144,6 +144,39 @@
   pointer-events: none;
 }
 
+/* The editor: the entry cell, the hint while choosing it, a map whose picture is gone. */
+.ui-map-entry {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: rgb(var(--c-accent));
+  background: rgb(var(--c-accent) / 0.16);
+  outline: 3px dashed rgb(var(--c-accent) / 0.9);
+  outline-offset: -3px;
+}
+.ui-map-entry svg { width: 55%; height: 55%; filter: drop-shadow(0 1px 3px rgb(0 0 0)); }
+[data-picking] .ui-board { cursor: crosshair; }
+.ui-board__banner {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.45rem 1rem;
+  font-size: 0.85rem;
+  color: rgb(var(--c-accent-ink));
+  background: rgb(var(--c-accent) / 0.92);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.ui-shelf__missing {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 0.75rem;
+  color: rgb(var(--c-ink-faint));
+}
+
 /* ---------------------------------------------------------------- Token
  * A disc with the portrait, a ring in the colour of its side, the hit point ring for the master,
  * condition pips on its shoulder and the name on a plate below. Sizes follow the token's side

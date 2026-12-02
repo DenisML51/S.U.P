@@ -13,6 +13,7 @@ import { useCharacterStore } from './useCharacterStore';
 import { useChatStore } from './useChatStore';
 import { useTableRollStore } from './useTableRollStore';
 import { useRollCallStore } from './useRollCallStore';
+import { useMapStore } from './useMapStore';
 import { usePartyStore } from './usePartyStore';
 
 export type SessionStatus = 'booting' | 'anonymous' | 'authenticated';
@@ -67,6 +68,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     useChatStore.getState().attach(current);
     useTableRollStore.getState().attach(current);
     useRollCallStore.getState().attach(current);
+    useMapStore.getState().attach(current);
     current.start(online);
   };
 
@@ -92,6 +94,7 @@ export const useSessionStore = create<SessionState>((set, get) => {
     useChatStore.getState().attach(null);
     useTableRollStore.getState().attach(null);
     useRollCallStore.getState().attach(null);
+    useMapStore.getState().attach(null);
     void useCharacterStore.getState().attachWorkspace(null);
   };
 

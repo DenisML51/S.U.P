@@ -1,4 +1,7 @@
 import type {
+  CreateMapRequest,
+  PartyMapDto,
+  UpdateMapRequest,
   AddCombatantsRequest,
   AuthResponse,
   ChangePasswordRequest,
@@ -160,7 +163,9 @@ export const api = {
       apiClient.request<AuthResponse>('/me/password', { method: 'POST', body }),
   },
   assets: {
-    upload: (file: Blob) => apiClient.request<UploadedAsset>('/assets', { method: 'POST', file }),
+    /** `map`: kept at its size (up to 4096 px, larger is refused); art is shrunk to fit. */
+    upload: (file: Blob, purpose: 'art' | 'map' = 'art') =>
+      apiClient.request<UploadedAsset>(purpose === 'map' ? '/assets?purpose=map' : '/assets', { method: 'POST', file }),
   },
   characters: {
     pull: (since: string) => apiClient.request<SyncResponse>(`/characters?since=${encode(since)}`),
@@ -209,6 +214,19 @@ export const api = {
       apiClient.request<PartyMessagesDto>(`/parties/${encode(id)}/messages${before ? `?before=${encode(before)}` : ''}`),
     send: (id: string, body: string, recipientId: string | null) =>
       apiClient.request<PartyMessageDto>(`/parties/${encode(id)}/messages`, { method: 'POST', body: { body, recipientId } }),
+  },
+  maps: {
+    list: (partyId: string) => apiClient.request<PartyMapDto[]>(`/parties/${encode(partyId)}/maps`),
+    create: (partyId: string, body: CreateMapRequest) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps`, { method: 'POST', body }),
+    update: (partyId: string, mapId: string, body: UpdateMapRequest) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}`, { method: 'PATCH', body }),
+    duplicate: (partyId: string, mapId: string) =>
+      apiClient.request<PartyMapDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/duplicate`, { method: 'POST' }),
+    remove: (partyId: string, mapId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}`, { method: 'DELETE' }),
+    reorder: (partyId: string, ids: string[]) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/order`, { method: 'PUT', body: { ids } }),
   },
   rolls: {
     list: (id: string) => apiClient.request<TableRollsDto>(`/parties/${encode(id)}/rolls`),

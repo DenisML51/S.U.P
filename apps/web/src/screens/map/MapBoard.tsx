@@ -99,6 +99,10 @@ export const MapBoard: React.FC<{
   onPing?: (at: { x: number; y: number }) => void;
   /** Bumped to fly the camera to a token. */
   focus?: { tokenId: string; nonce: number } | null;
+  /** A click on the map (not a drag): the cell under it, if it is on the grid. */
+  onCellClick?: (cell: Cell) => void;
+  /** Drawn in the map's own pixels over the picture and grid (an entry mark, an editor's guides). */
+  children?: React.ReactNode;
   className?: string;
 }> = ({
   width,
@@ -115,6 +119,8 @@ export const MapBoard: React.FC<{
   onDragOverMap,
   onPing,
   focus,
+  onCellClick,
+  children,
   className,
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
@@ -281,7 +287,14 @@ export const MapBoard: React.FC<{
 
   const onPointerUp = () => {
     if (!gesture) return;
-    if (gesture.kind === 'pan' && !gesture.moved) setSelected(null);
+    if (gesture.kind === 'pan' && !gesture.moved) {
+      setSelected(null);
+      if (onCellClick) {
+        const world = toWorld(gesture.startX, gesture.startY);
+        const cell = cellAt(world.x, world.y);
+        if (cell.x >= 0 && cell.y >= 0 && cell.x < columns && cell.y < rows) onCellClick(cell);
+      }
+    }
     if (gesture.kind === 'token') {
       onDragOverMap?.(null);
       const token = tokens.find((t) => t.id === gesture.id);
@@ -341,6 +354,7 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
+        {children}
         {path && path.length > 1 && (
           <svg className="ui-board__path" data-ok={ok ? '' : undefined} width={width} height={height}>
             <polyline points={path.map((c) => center(c, draggedToken?.size)).map((p) => `${p.x},${p.y}`).join(' ')} />

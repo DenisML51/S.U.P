@@ -41,6 +41,7 @@ const handlers = () => ({
   onCharactersChanged: vi.fn(),
   onConnected: vi.fn(),
   onPartyChanged: vi.fn(),
+  onPartyMaps: vi.fn(),
   onPartyMessage: vi.fn(),
   onPartyRoll: vi.fn(),
   onPartyRollCall: vi.fn(),

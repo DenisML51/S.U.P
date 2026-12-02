@@ -30,6 +30,7 @@ const SCREENS = {
   create: () => import('./screens/create/CreationScreen'),
   party: () => import('./screens/party/PartyScreen'),
   partyForm: () => import('./screens/party/PartyFormScreen'),
+  maps: () => import('./screens/map/MapEditorScreen'),
   heroes: () => import('./screens/select/HeroSelect'),
 };
 const SheetScreen = lazy(() => SCREENS.sheet().then((m) => ({ default: m.SheetScreen })));
@@ -37,6 +38,7 @@ const CombatScreen = lazy(() => SCREENS.combat().then((m) => ({ default: m.Comba
 const CreationScreen = lazy(() => SCREENS.create().then((m) => ({ default: m.CreationScreen })));
 const PartyScreen = lazy(() => SCREENS.party().then((m) => ({ default: m.PartyScreen })));
 const PartyFormScreen = lazy(() => SCREENS.partyForm().then((m) => ({ default: m.PartyFormScreen })));
+const MapEditorScreen = lazy(() => SCREENS.maps().then((m) => ({ default: m.MapEditorScreen })));
 const HeroSelect = lazy(() => SCREENS.heroes().then((m) => ({ default: m.HeroSelect })));
 const SettingsDialog = lazy(() => import('./screens/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
 
@@ -142,6 +144,9 @@ const App: React.FC = () => {
   } else if (place.screen === 'party') {
     screen = <PartyScreen partyId={place.partyId} onOpenSettings={openSettings} />;
     screenKey = `party-${place.partyId}`;
+  } else if (place.screen === 'party-maps') {
+    screen = <MapEditorScreen partyId={place.partyId} onOpenSettings={openSettings} />;
+    screenKey = `party-maps-${place.partyId}`;
   } else if (place.screen === 'party-form') {
     screen = <PartyFormScreen partyId={place.partyId} />;
     screenKey = `party-form-${place.partyId ?? 'new'}`;

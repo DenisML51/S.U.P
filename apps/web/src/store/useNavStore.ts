@@ -10,7 +10,9 @@ export type Place =
   | { screen: 'heroes' }
   | { screen: 'party'; partyId: string }
   /** Founding a party, or (with an id) the master's settings of one. */
-  | { screen: 'party-form'; partyId?: string };
+  | { screen: 'party-form'; partyId?: string }
+  /** The master's maps of a party: the editor. */
+  | { screen: 'party-maps'; partyId: string };
 
 /** Hero creation, optionally started from a party: the world is then the party's and the hero joins it. */
 export interface Creation {

@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { canStand, cellsForSpeed, footprintInside, type Cell } from '@itd/game-logic';
-import type { Setting } from '@itd/schema';
+import { MAP_LIMITS, type Setting } from '@itd/schema';
 import { SETTING_LIST } from '../ui/theme/settings';
 import { SettingScope, useDocumentSetting } from '../ui/theme/SettingScope';
 import { Segmented, Switch } from '../ui/forms';
@@ -9,10 +9,10 @@ import { MapBoard, type BoardMark, type BoardPing, type BoardToken, type GridSet
 import { MapShelf } from '../screens/map/MapShelf';
 import { MapToken, type TokenViewer } from '../screens/map/MapToken';
 import { LocationTitle } from '../screens/map/LocationTitle';
+import { GridSettingsForm } from '../screens/map/GridSettingsForm';
 import { DungeonSketch, SKETCH } from './DungeonSketch';
 
-/** The largest side of a map picture, px. A bigger one is refused, not shrunk. */
-const MAX_MAP_SIDE = 4096;
+const MAX_MAP_SIDE = MAP_LIMITS.maxSide;
 
 interface KitMap {
   id: string;
@@ -325,34 +325,8 @@ export const MapKit: React.FC = () => {
         <section className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-8 px-10 py-8">
           <div className="flex flex-col gap-4">
             <SectionTitle>Сетка карты «{map.name}»</SectionTitle>
-            <Panel ornate={false} className="grid grid-cols-2 gap-x-6 gap-y-3 px-5 py-4 text-sm">
-              <GridNumber label="Клетка, px" value={map.grid.cell} min={16} max={400} onChange={(cell) => updateGrid({ cell })} />
-              <GridNumber
-                label="Клеток по ширине"
-                value={columns}
-                min={1}
-                max={200}
-                onChange={(n) => updateGrid({ cell: Math.max(16, Math.round((map.width - map.grid.offsetX) / n)) })}
-              />
-              <GridNumber label="Смещение X, px" value={map.grid.offsetX} min={0} max={400} onChange={(offsetX) => updateGrid({ offsetX })} />
-              <GridNumber label="Смещение Y, px" value={map.grid.offsetY} min={0} max={400} onChange={(offsetY) => updateGrid({ offsetY })} />
-              <GridNumber label="Толщина линий" value={map.grid.thickness} min={1} max={6} onChange={(thickness) => updateGrid({ thickness })} />
-              <GridNumber
-                label="Прозрачность, %"
-                value={Math.round(map.grid.opacity * 100)}
-                min={0}
-                max={100}
-                onChange={(n) => updateGrid({ opacity: n / 100 })}
-              />
-              <label className="flex items-center justify-between gap-3">
-                <span className="text-ink-muted">Цвет линий</span>
-                <input type="color" value={map.grid.color} onChange={(e) => updateGrid({ color: e.target.value })} />
-              </label>
-              <GridNumber label="Футов в клетке" value={map.grid.feetPerCell} min={1} max={100} onChange={(feetPerCell) => updateGrid({ feetPerCell })} />
-              <Switch checked={map.grid.visible} onChange={(visible) => updateGrid({ visible })} label="Показывать сетку" />
-              <span className="text-ink-faint">
-                {columns} × {rows} клеток · {map.width}×{map.height} px
-              </span>
+            <Panel ornate={false} className="px-5 py-4">
+              <GridSettingsForm grid={map.grid} size={map} onChange={(grid) => updateGrid(grid)} />
             </Panel>
             <div className="flex flex-wrap items-center gap-3">
               <Button size="sm" onClick={() => fileInput.current?.click()}>
@@ -425,26 +399,3 @@ export const MapKit: React.FC = () => {
     </SettingScope>
   );
 };
-
-const GridNumber: React.FC<{ label: string; value: number; min: number; max: number; onChange: (n: number) => void }> = ({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}) => (
-  <label className="flex items-center justify-between gap-3">
-    <span className="text-ink-muted">{label}</span>
-    <input
-      type="number"
-      className="ui-input w-24 text-right"
-      value={value}
-      min={min}
-      max={max}
-      onChange={(e) => {
-        const n = Number(e.target.value);
-        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))));
-      }}
-    />
-  </label>
-);
