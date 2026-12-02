@@ -284,7 +284,15 @@ export const partyMaps = pgTable(
     fog: jsonb('fog')
       .$type<MapFogConfig>()
       .notNull()
-      .default({ enabled: false, wallColor: '#d4a94e', doorColor: '#4fa3c7', ambientLight: 'dark' }),
+      .default({
+        enabled: false,
+        wallColor: '#d4a94e',
+        doorColor: '#4fa3c7',
+        ambientLight: 'dark',
+        darkRadiusFeet: 10,
+        dimRadiusFeet: 60,
+        brightRadiusFeet: 0,
+      }),
     /** Master-only line-of-sight walls and doors. */
     walls: jsonb('walls').$type<MapWall[]>().notNull().default([]),
     /** Master-only light sources. */

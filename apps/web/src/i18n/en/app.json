@@ -2318,5 +2318,10 @@
   "Изменить хиты": "Adjust HP",
   "Нанести урон": "Deal damage",
   "Вылечить": "Heal",
-  "Укажите изменение хитов": "Specify HP change"
+  "Укажите изменение хитов": "Specify HP change",
+  "Видимость в темноте, фт": "Vision in darkness, ft",
+  "Базовая дальность обзора героя (тёмное зрение из листа может видеть дальше)": "Base hero vision range (darkvision from the sheet can see farther)",
+  "Видимость в сумерках, фт": "Vision in dim light, ft",
+  "Видимость при свете, фт": "Vision in bright light, ft",
+  "0 — без ограничения дальности (только до стен)": "0 — unlimited range (blocked only by walls)"
 }

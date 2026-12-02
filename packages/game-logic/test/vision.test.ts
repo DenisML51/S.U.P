@@ -47,6 +47,15 @@ describe('rules/vision', () => {
     const lit = computeVisibleCells({ x: 0, y: 0 }, 1, GRID, 10, 1, [], [{ x: 850, y: 50, brightFeet: 10, dimFeet: 5 }], 'dark', 0);
     expect(isCellSet(lit, 8, 0, 10)).toBe(true);
     expect(isCellSet(lit, 4, 0, 10)).toBe(false);
+
+    // Per-mode configurable vision radius works for dark, dim and bright modes.
+    const dim20 = computeVisibleCells({ x: 0, y: 0 }, 1, GRID, 10, 1, [], [], 'dim', 0, 20);
+    expect(isCellSet(dim20, 4, 0, 10)).toBe(true);
+    expect(isCellSet(dim20, 6, 0, 10)).toBe(false);
+
+    const bright15 = computeVisibleCells({ x: 0, y: 0 }, 1, GRID, 10, 1, [], [], 'bright', 0, 15);
+    expect(isCellSet(bright15, 3, 0, 10)).toBe(true);
+    expect(isCellSet(bright15, 5, 0, 10)).toBe(false);
   });
 
   it('detects wall collisions along a movement path', () => {

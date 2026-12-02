@@ -165,7 +165,8 @@ export function decodeBitmask(b64: string, expectedLength?: number): Uint8Array 
 
 /**
  * Computes the bitmask of cells currently visible from a hero token on a grid, respecting walls,
- * closed doors, ambient lighting, light sources and the hero's darkvision.
+ * closed doors, ambient lighting, per-mode base vision radius (`ambientRadiusFeet`, where `0` in
+ * `bright`/`dim` means unlimited up to walls), light sources and the hero's darkvision.
  */
 export function computeVisibleCells(
   origin: Cell,
@@ -177,13 +178,21 @@ export function computeVisibleCells(
   lights: readonly VisionLight[],
   ambientLight: AmbientLight,
   darkvisionFeet: number,
+  ambientRadiusFeet = ambientLight === 'dark' ? 0 : ambientLight === 'dim' ? 60 : 0,
 ): Uint8Array {
   const mask = new Uint8Array(bitmaskSize(columns, rows));
   const solid = blockingWalls(walls);
   const ox = grid.offsetX + (origin.x + size / 2) * grid.cell;
   const oy = grid.offsetY + (origin.y + size / 2) * grid.cell;
   const pxPerFoot = grid.cell / Math.max(1, grid.feetPerCell);
-  const personalRadiusPx = Math.max(grid.cell * 1.15, darkvisionFeet * pxPerFoot);
+
+  const unlimited = ambientLight !== 'dark' && ambientRadiusFeet <= 0;
+  const effectiveFeet =
+    ambientLight === 'bright'
+      ? ambientRadiusFeet
+      : Math.max(ambientRadiusFeet, darkvisionFeet);
+  const personalRadiusPx = unlimited ? Infinity : Math.max(grid.cell * 1.15, effectiveFeet * pxPerFoot);
+
   const activeLights = lights
     .map((l) => ({ ...l, radiusPx: (l.brightFeet + l.dimFeet) * pxPerFoot }))
     .filter((l) => l.radiusPx > 0);
@@ -199,20 +208,21 @@ export function computeVisibleCells(
         continue;
       }
 
-      if (ambientLight === 'dark') {
+      // First check if cell is within personal sight radius or illuminated by a light source.
+      if (!unlimited) {
         const distHero = Math.hypot(cx - ox, cy - oy);
-        let lit = distHero <= personalRadiusPx;
-        if (!lit && activeLights.length > 0) {
+        let inRange = distHero <= personalRadiusPx;
+        if (!inRange && activeLights.length > 0) {
           for (const light of activeLights) {
             if (Math.hypot(cx - light.x, cy - light.y) <= light.radiusPx) {
               if (!isBlockedByWalls(light.x, light.y, cx, cy, solid)) {
-                lit = true;
+                inRange = true;
                 break;
               }
             }
           }
         }
-        if (!lit) continue;
+        if (!inRange) continue;
       }
 
       if (!isBlockedByWalls(ox, oy, cx, cy, solid)) {

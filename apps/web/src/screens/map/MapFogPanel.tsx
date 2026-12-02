@@ -1,6 +1,6 @@
 import React from 'react';
 import type { MapFogConfig, PartyMapDto } from '@itd/schema';
-import { Segmented, Switch } from '../../ui/forms';
+import { NumberField, Segmented, Switch } from '../../ui/forms';
 import { IconTrash } from '../../ui/icons';
 import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
 import type { BoardFogTool } from './MapBoard';
@@ -76,7 +76,7 @@ export const MapFogPanel: React.FC<{
         label="Включить туман войны"
       />
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <span className="ui-label">Освещение карты</span>
         <Segmented<MapFogConfig['ambientLight']>
           label="Освещение карты"
@@ -88,6 +88,57 @@ export const MapFogPanel: React.FC<{
             { value: 'bright', label: 'Светло' },
           ]}
         />
+        {fog.ambientLight === 'dark' && (
+          <Field
+            label="Видимость в темноте, фт"
+            hint="Базовая дальность обзора героя (тёмное зрение из листа может видеть дальше)"
+          >
+            {(props) => (
+              <NumberField
+                id={props.id}
+                value={fog.darkRadiusFeet ?? 10}
+                min={0}
+                max={500}
+                step={5}
+                onChange={(darkRadiusFeet) => onFogChange({ darkRadiusFeet })}
+              />
+            )}
+          </Field>
+        )}
+        {fog.ambientLight === 'dim' && (
+          <Field
+            label="Видимость в сумерках, фт"
+            hint="0 — без ограничения дальности (только до стен)"
+          >
+            {(props) => (
+              <NumberField
+                id={props.id}
+                value={fog.dimRadiusFeet ?? 60}
+                min={0}
+                max={500}
+                step={5}
+                onChange={(dimRadiusFeet) => onFogChange({ dimRadiusFeet })}
+              />
+            )}
+          </Field>
+        )}
+        {fog.ambientLight === 'bright' && (
+          <Field
+            label="Видимость при свете, фт"
+            hint="0 — без ограничения дальности (только до стен)"
+          >
+            {(props) => (
+              <NumberField
+                id={props.id}
+                value={fog.brightRadiusFeet ?? 0}
+                min={0}
+                max={500}
+                step={5}
+                onChange={(brightRadiusFeet) => onFogChange({ brightRadiusFeet })}
+              />
+            )}
+          </Field>
+        )}
       </div>
 
       {/* Master wall & door boundary colors */}

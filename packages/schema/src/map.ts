@@ -96,6 +96,10 @@ export const MapFogConfigSchema = z.object({
   wallColor: hexColor.default('#d4a94e'),
   doorColor: hexColor.default('#4fa3c7'),
   ambientLight: z.enum(['bright', 'dim', 'dark']).default('dark'),
+  /** Base vision radius per hero in feet for each lighting mode (`0` in dim/bright = unlimited up to walls). */
+  darkRadiusFeet: z.number().int().min(0).max(500).default(10),
+  dimRadiusFeet: z.number().int().min(0).max(500).default(60),
+  brightRadiusFeet: z.number().int().min(0).max(500).default(0),
 });
 export type MapFogConfig = z.infer<typeof MapFogConfigSchema>;
 
@@ -104,6 +108,9 @@ export const DEFAULT_MAP_FOG: MapFogConfig = {
   wallColor: '#d4a94e',
   doorColor: '#4fa3c7',
   ambientLight: 'dark',
+  darkRadiusFeet: 10,
+  dimRadiusFeet: 60,
+  brightRadiusFeet: 0,
 };
 
 export const MapWallSchema = z.object({

@@ -170,7 +170,7 @@ export function mapDto(
     tokens,
     marks,
     triggers: isMaster ? triggers : [],
-    fog: row.fog ?? DEFAULT_MAP_FOG,
+    fog: { ...DEFAULT_MAP_FOG, ...(row.fog ?? {}) },
     walls: isMaster ? (row.walls ?? []) : [],
     lights: isMaster ? (row.lights ?? []) : [],
     ...(options.vision ? { vision: options.vision } : {}),
@@ -403,6 +403,14 @@ export class MapsService {
       let combinedExplored: Uint8Array = new Uint8Array(byteLen);
       const myTokensHere = myHeroTokens.filter((t) => t.mapId === row.id && t.heroId);
 
+      const fogCfg = { ...DEFAULT_MAP_FOG, ...(row.fog ?? {}) };
+      const ambientRadiusFeet =
+        fogCfg.ambientLight === 'dark'
+          ? fogCfg.darkRadiusFeet
+          : fogCfg.ambientLight === 'dim'
+            ? fogCfg.dimRadiusFeet
+            : fogCfg.brightRadiusFeet;
+
       for (const hTok of myTokensHere) {
         const heroId = hTok.heroId!;
         const dv = darkvisionByHero.get(heroId) ?? 0;
@@ -414,8 +422,9 @@ export class MapsService {
           mapRowsCount,
           row.walls ?? [],
           row.lights ?? [],
-          row.fog.ambientLight,
+          fogCfg.ambientLight,
           dv,
+          ambientRadiusFeet,
         );
         combinedVisible = mergeBitmasks(combinedVisible, vis);
 
