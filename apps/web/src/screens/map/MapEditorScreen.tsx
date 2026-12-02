@@ -32,8 +32,9 @@ import { NpcDialog } from '../party/NpcDialog';
 import { StartCombatDialog } from '../party/StartCombatDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
-import { MapBoard, type BoardMarkTool, type BoardPlacementPreview } from './MapBoard';
+import { MapBoard, type BoardFogTool, type BoardMarkTool, type BoardPlacementPreview } from './MapBoard';
 import { MapCropDialog } from './MapCropDialog';
+import { MapFogPanel, type LightDraft } from './MapFogPanel';
 import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
 import { MapRosterPanel } from './MapRosterPanel';
 import { MapShelf } from './MapShelf';
@@ -119,7 +120,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const store = useMapStore.getState();
 
   const [openId, setOpenId] = useState<string | null>(null);
-  const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'triggers' | 'map'>('tokens');
+  const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'triggers' | 'fog' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
   const [pendingPlacement, setPendingPlacement] = useState<RosterDragPayload | null>(null);
@@ -134,6 +135,10 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [selectedMarkId, setSelectedMarkId] = useState<string | null>(null);
   const [selectedTriggerId, setSelectedTriggerId] = useState<string | null>(null);
   const [triggerDraw, setTriggerDraw] = useState(false);
+  const [fogTool, setFogTool] = useState<BoardFogTool | null>(null);
+  const [wallSnap, setWallSnap] = useState(true);
+  const [brushSize, setBrushSize] = useState(1);
+  const [lightDraft, setLightDraft] = useState<LightDraft>({ brightFeet: 20, dimFeet: 20, color: '#f5d08a' });
   const [startCombatOpen, setStartCombatOpen] = useState(false);
   const [massDamageNpcs, setMassDamageNpcs] = useState<string[] | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
@@ -159,6 +164,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     setSelectedMarkId(null);
     setSelectedTriggerId(null);
     setTriggerDraw(false);
+    setFogTool(null);
     setPendingPlacement(null);
   }, [open?.id]);
 
@@ -567,6 +573,48 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               }
             }}
             onCancelTriggerDraw={() => setTriggerDraw(false)}
+            fogTool={fogTool}
+            onWallComplete={(wall) => {
+              if (!open) return;
+              const next = [
+                ...open.walls,
+                { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ...wall, open: wall.kind === 'door' ? false : undefined },
+              ];
+              void store.update(party.id, open.id, { walls: next });
+            }}
+            onToggleDoor={(wallId) => {
+              if (!open) return;
+              const next = open.walls.map((w) => (w.id === wallId ? { ...w, open: !w.open } : w));
+              void store.update(party.id, open.id, { walls: next });
+            }}
+            onRemoveWall={(wallId) => {
+              if (!open) return;
+              void store.update(party.id, open.id, { walls: open.walls.filter((w) => w.id !== wallId) });
+            }}
+            onPlaceLight={(at) => {
+              if (!open) return;
+              const next = [
+                ...open.lights,
+                {
+                  id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                  x: at.x,
+                  y: at.y,
+                  brightFeet: lightDraft.brightFeet,
+                  dimFeet: lightDraft.dimFeet,
+                  color: lightDraft.color,
+                },
+              ];
+              void store.update(party.id, open.id, { lights: next });
+            }}
+            onRemoveLight={(lightId) => {
+              if (!open) return;
+              void store.update(party.id, open.id, { lights: open.lights.filter((l) => l.id !== lightId) });
+            }}
+            onBrushFog={(cells, mode) => {
+              if (!open) return;
+              void store.brushFog(party.id, open.id, { cells, mode });
+            }}
+            onCancelFogTool={() => setFogTool(null)}
             selectedMarkId={selectedMarkId}
             highlightedIds={hitTokenIds}
             onMarkClick={(mark) => {
@@ -626,9 +674,10 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               label="Панель карты"
               value={panelTab}
               onChange={(v) => {
-                setPanelTab(v as 'tokens' | 'marks' | 'triggers' | 'map');
+                setPanelTab(v as 'tokens' | 'marks' | 'triggers' | 'fog' | 'map');
                 if (v !== 'marks') setActiveMarkToolId(null);
                 if (v !== 'triggers') setTriggerDraw(false);
+                if (v !== 'fog') setFogTool(null);
               }}
               items={[
                 {
@@ -645,6 +694,11 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   id: 'triggers',
                   title: 'Триггеры',
                   label: <GameIcon name="power-lightning" kind="item" size={18} />,
+                },
+                {
+                  id: 'fog',
+                  title: 'Туман войны',
+                  label: <GameIcon name="all-seeing-eye" kind="item" size={18} />,
                 },
                 {
                   id: 'map',
@@ -730,6 +784,39 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 }}
                 selectedId={selectedTriggerId}
                 onSelect={setSelectedTriggerId}
+              />
+            ) : panelTab === 'fog' ? (
+              <MapFogPanel
+                openMap={open!}
+                activeTool={fogTool}
+                snap={wallSnap}
+                brushSize={brushSize}
+                lightDraft={lightDraft}
+                onSelectTool={(tool) => {
+                  setSelectBox(false);
+                  setActiveMarkToolId(null);
+                  setPendingPlacement(null);
+                  setTriggerDraw(false);
+                  setFogTool(tool);
+                }}
+                onSnapChange={setWallSnap}
+                onBrushSizeChange={setBrushSize}
+                onLightDraftChange={(patch) => setLightDraft((d) => ({ ...d, ...patch }))}
+                onFogChange={(patch) => void store.update(party.id, open!.id, { fog: { ...open!.fog, ...patch } })}
+                onToggleDoor={(wallId) => {
+                  const next = open!.walls.map((w) => (w.id === wallId ? { ...w, open: !w.open } : w));
+                  void store.update(party.id, open!.id, { walls: next });
+                }}
+                onRemoveWall={(wallId) =>
+                  void store.update(party.id, open!.id, { walls: open!.walls.filter((w) => w.id !== wallId) })
+                }
+                onClearWalls={() => void store.update(party.id, open!.id, { walls: [] })}
+                onClearLights={() => void store.update(party.id, open!.id, { lights: [] })}
+                onResetFog={() => {
+                  void store.resetFog(party.id, open!.id).then((ok) => {
+                    if (ok) toast.success('Исследованный туман сброшен');
+                  });
+                }}
               />
             ) : (
               <MapSettings
@@ -873,6 +960,14 @@ const MapCanvas: React.FC<{
   onTriggerClick: (id: string) => void;
   onTriggerDrawComplete: (rect: { x: number; y: number; width: number; height: number }) => void;
   onCancelTriggerDraw: () => void;
+  fogTool: BoardFogTool | null;
+  onWallComplete: (wall: { x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' }) => void;
+  onToggleDoor: (wallId: string) => void;
+  onRemoveWall: (wallId: string) => void;
+  onPlaceLight: (at: { x: number; y: number }) => void;
+  onRemoveLight: (lightId: string) => void;
+  onBrushFog: (cells: MapCell[], mode: 'reveal' | 'hide') => void;
+  onCancelFogTool: () => void;
   selectedMarkId: string | null;
   highlightedIds: readonly string[];
   onMarkClick: (mark: { id: string }) => void;
@@ -900,6 +995,14 @@ const MapCanvas: React.FC<{
   onTriggerClick,
   onTriggerDrawComplete,
   onCancelTriggerDraw,
+  fogTool,
+  onWallComplete,
+  onToggleDoor,
+  onRemoveWall,
+  onPlaceLight,
+  onRemoveLight,
+  onBrushFog,
+  onCancelFogTool,
   selectedMarkId,
   highlightedIds,
   onMarkClick,
@@ -1014,6 +1117,17 @@ const MapCanvas: React.FC<{
         onTriggerClick={onTriggerClick}
         onTriggerDrawComplete={onTriggerDrawComplete}
         onCancelTriggerDraw={onCancelTriggerDraw}
+        fog={map.fog}
+        walls={map.walls}
+        lights={map.lights}
+        fogTool={fogTool}
+        onWallComplete={onWallComplete}
+        onToggleDoor={onToggleDoor}
+        onRemoveWall={onRemoveWall}
+        onPlaceLight={onPlaceLight}
+        onRemoveLight={onRemoveLight}
+        onBrushFog={onBrushFog}
+        onCancelFogTool={onCancelFogTool}
         selectedMarkId={selectedMarkId}
         highlightedIds={highlightedIds}
         onMarkClick={onMarkClick}

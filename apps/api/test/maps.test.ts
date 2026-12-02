@@ -507,3 +507,66 @@ describe('map titles and triggers', () => {
     }
   });
 });
+
+describe('map fog of war, walls and doors', () => {
+  it('hides walls and occluded enemies from players, blocks closed doors, and supports fog brush/reset', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const heroId = await seatHero(app, player, partyId, 'Сота');
+    const pic = await mapPicture(app, master, 1000, 1000);
+    const map = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps`, {
+        name: 'Лабиринт',
+        imageAssetId: pic.id,
+        grid: { cell: 100, offsetX: 0, offsetY: 0, color: '#ffffff', opacity: 0.3, thickness: 1, visible: true, feetPerCell: 5, movPerCell: 1 },
+      })
+    ).json<PartyMapDto>();
+
+    const heroTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/tokens`, { kind: 'hero', heroId, x: 1, y: 2 })
+    ).json<MapTokenDto>();
+
+    const npcRes = await call(app, master, 'POST', `/parties/${partyId}/npcs`, {
+      name: 'Скелет',
+      maxHP: 13,
+      armorClass: 13,
+      initiativeBonus: 2,
+      disposition: 'hostile',
+    });
+    const npcId = npcRes.json<{ id: string }>().id;
+    await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/tokens`, { kind: 'npc', npcId, x: 5, y: 2 });
+
+    // Master enables fog (bright ambient so only walls block sight), custom wall/door colors, and a closed door at x=300.
+    const upd = await call(app, master, 'PATCH', `/parties/${partyId}/maps/${map.id}`, {
+      fog: { enabled: true, wallColor: '#c8503f', doorColor: '#4fa3c7', ambientLight: 'bright' },
+      walls: [{ id: 'd1', x1: 300, y1: 0, x2: 300, y2: 1000, kind: 'door', open: false }],
+    });
+    expect(upd.statusCode).toBe(200);
+    expect(upd.json<PartyMapDto>().fog.wallColor).toBe('#c8503f');
+
+    // Player sees vision bitmasks, NEVER sees walls/lights, and does NOT see the skeleton behind the closed door.
+    const pMapsClosed = await listMaps(app, player, partyId);
+    expect(pMapsClosed[0]!.walls).toEqual([]);
+    expect(pMapsClosed[0]!.lights).toEqual([]);
+    expect(pMapsClosed[0]!.vision).toBeDefined();
+    expect(pMapsClosed[0]!.tokens.map((t) => t.id)).toEqual([heroTok.id]);
+
+    // Player cannot walk through the closed door.
+    const blocked = await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 2 });
+    expect(blocked.statusCode).toBe(409);
+
+    // Master opens the door -> player now sees the skeleton and can walk across!
+    await call(app, master, 'PATCH', `/parties/${partyId}/maps/${map.id}`, {
+      walls: [{ id: 'd1', x1: 300, y1: 0, x2: 300, y2: 1000, kind: 'door', open: true }],
+    });
+    const pMapsOpen = await listMaps(app, player, partyId);
+    expect(pMapsOpen[0]!.tokens).toHaveLength(2);
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 2 })).statusCode).toBe(200);
+
+    // Master brush & reset endpoints work.
+    expect(
+      (await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/fog/brush`, { cells: [{ x: 8, y: 8 }], mode: 'reveal' })).statusCode,
+    ).toBe(204);
+    expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/fog/reset`)).statusCode).toBe(204);
+  });
+});

@@ -2,8 +2,11 @@ import { sql } from 'drizzle-orm';
 import type {
   CharacterSummary,
   MapCell,
+  MapFogConfig,
   MapGrid,
+  MapLight,
   MapTriggerAction,
+  MapWall,
   MarkData,
   NpcCocStats,
   NpcDndAttack,
@@ -277,6 +280,15 @@ export const partyMaps = pgTable(
     grid: jsonb('grid').$type<MapGrid>().notNull(),
     /** Where heroes moved onto the map stand first; `null`: the middle. */
     entry: jsonb('entry').$type<MapCell>(),
+    /** Fog-of-war settings (enabled, wall/door colors, ambient light). */
+    fog: jsonb('fog')
+      .$type<MapFogConfig>()
+      .notNull()
+      .default({ enabled: false, wallColor: '#d4a94e', doorColor: '#4fa3c7', ambientLight: 'dark' }),
+    /** Master-only line-of-sight walls and doors. */
+    walls: jsonb('walls').$type<MapWall[]>().notNull().default([]),
+    /** Master-only light sources. */
+    lights: jsonb('lights').$type<MapLight[]>().notNull().default([]),
     /** Place in the master's shelf of maps. */
     position: integer('position').notNull(),
     createdAt: createdAt(),
@@ -372,6 +384,22 @@ export const mapTriggers = pgTable(
     index('map_triggers_party_map_idx').on(t.partyId, t.mapId),
     check('map_triggers_dims_positive', sql`${t.width} >= 1 AND ${t.height} >= 1`),
   ],
+);
+
+/** Explored fog-of-war cells per hero on a map (bitmask packed in bytea). */
+export const mapExplored = pgTable(
+  'map_explored',
+  {
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    heroId: uuid('hero_id')
+      .notNull()
+      .references(() => partyHeroes.id, { onDelete: 'cascade' }),
+    cells: bytea('cells').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.mapId, t.heroId] }), index('map_explored_map_id_idx').on(t.mapId)],
 );
 
 /** The party's fight, while one goes on. */

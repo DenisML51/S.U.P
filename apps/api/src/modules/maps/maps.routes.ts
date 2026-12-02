@@ -2,6 +2,7 @@ import {
   CreateMapRequestSchema,
   CreateMarkRequestSchema,
   CreateTriggerRequestSchema,
+  FogBrushRequestSchema,
   MoveTokenRequestSchema,
   PartyMapParamsSchema,
   PartyMarkParamsSchema,
@@ -155,4 +156,23 @@ export const mapRoutes: FastifyPluginAsyncZod<MapRoutesOptions> = async (app, { 
     await maps.removeTrigger(request.userId, request.params.id, request.params.triggerId);
     return reply.status(204).send();
   });
+
+  // Fog of war (M6)
+  app.post(
+    '/parties/:id/maps/:mapId/fog/brush',
+    { schema: { params: PartyMapParamsSchema, body: FogBrushRequestSchema } },
+    async (request, reply) => {
+      await maps.brushFog(request.userId, request.params.id, request.params.mapId, request.body);
+      return reply.status(204).send();
+    },
+  );
+
+  app.post(
+    '/parties/:id/maps/:mapId/fog/reset',
+    { schema: { params: PartyMapParamsSchema } },
+    async (request, reply) => {
+      await maps.resetFog(request.userId, request.params.id, request.params.mapId);
+      return reply.status(204).send();
+    },
+  );
 };

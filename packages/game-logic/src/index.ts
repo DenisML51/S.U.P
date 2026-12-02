@@ -32,6 +32,7 @@ export * from './rules/sheet';
 export * from './rules/spells';
 export * from './rules/summary';
 export * from './rules/upgrade';
+export * from './rules/vision';
 
 // Rules systems (D&D 2024 and those to come) load on demand: see `systems`, and `@itd/game-logic/dnd`
 export * from './systems';

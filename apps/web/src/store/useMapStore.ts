@@ -2,6 +2,7 @@ import type {
   CreateMapRequest,
   CreateMarkRequest,
   CreateTriggerRequest,
+  FogBrushRequest,
   MapCell,
   MapMarkDto,
   MapTokenDto,
@@ -108,6 +109,9 @@ interface MapState {
   createTrigger(partyId: string, mapId: string, input: CreateTriggerRequest): Promise<MapTriggerDto | null>;
   updateTrigger(partyId: string, triggerId: string, input: UpdateTriggerRequest): Promise<MapTriggerDto | null>;
   removeTrigger(partyId: string, triggerId: string): Promise<boolean>;
+
+  brushFog(partyId: string, mapId: string, input: FogBrushRequest): Promise<boolean>;
+  resetFog(partyId: string, mapId: string): Promise<boolean>;
 
   undo(partyId: string): Promise<void>;
   attach(workspace: Workspace | null): void;
@@ -549,6 +553,24 @@ export const useMapStore = create<MapState>((set, get) => {
               })),
             },
           }));
+          return true;
+        })) ?? false
+      );
+    },
+
+    async brushFog(partyId, mapId, input) {
+      return (
+        (await run(partyId, async () => {
+          await api.maps.brushFog(partyId, mapId, input);
+          return true;
+        })) ?? false
+      );
+    },
+
+    async resetFog(partyId, mapId) {
+      return (
+        (await run(partyId, async () => {
+          await api.maps.resetFog(partyId, mapId);
           return true;
         })) ?? false
       );

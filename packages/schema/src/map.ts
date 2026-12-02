@@ -30,6 +30,9 @@ export const MAP_LIMITS = {
   triggerName: 80,
   triggerActions: 10,
   triggerText: 2000,
+  wallsPerMap: 500,
+  lightsPerMap: 100,
+  brushCellsMax: 2000,
 } as const;
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Цвет в виде #rrggbb');
@@ -88,15 +91,71 @@ export const CreateMapRequestSchema = z.object({
 });
 export type CreateMapRequest = z.input<typeof CreateMapRequestSchema>;
 
+export const MapFogConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  wallColor: hexColor.default('#d4a94e'),
+  doorColor: hexColor.default('#4fa3c7'),
+  ambientLight: z.enum(['bright', 'dim', 'dark']).default('dark'),
+});
+export type MapFogConfig = z.infer<typeof MapFogConfigSchema>;
+
+export const DEFAULT_MAP_FOG: MapFogConfig = {
+  enabled: false,
+  wallColor: '#d4a94e',
+  doorColor: '#4fa3c7',
+  ambientLight: 'dark',
+};
+
+export const MapWallSchema = z.object({
+  id: z.string().min(1).max(64),
+  x1: z.number().min(0).max(MAP_LIMITS.maxSide),
+  y1: z.number().min(0).max(MAP_LIMITS.maxSide),
+  x2: z.number().min(0).max(MAP_LIMITS.maxSide),
+  y2: z.number().min(0).max(MAP_LIMITS.maxSide),
+  kind: z.enum(['wall', 'door']),
+  open: z.boolean().optional(),
+  color: hexColor.optional(),
+});
+export type MapWall = z.infer<typeof MapWallSchema>;
+
+export const MapLightSchema = z.object({
+  id: z.string().min(1).max(64),
+  x: z.number().min(0).max(MAP_LIMITS.maxSide),
+  y: z.number().min(0).max(MAP_LIMITS.maxSide),
+  brightFeet: z.number().min(0).max(300),
+  dimFeet: z.number().min(0).max(300),
+  color: hexColor.default('#f5d08a'),
+  label: z.string().trim().max(60).optional(),
+});
+export type MapLight = z.infer<typeof MapLightSchema>;
+
+export const FogBrushRequestSchema = z.object({
+  cells: z.array(MapCellSchema).min(1).max(MAP_LIMITS.brushCellsMax),
+  mode: z.enum(['reveal', 'hide']),
+});
+export type FogBrushRequest = z.input<typeof FogBrushRequestSchema>;
+
+export interface MapVisionDto {
+  /** Base64 bitmask of cells currently in line of sight. */
+  visible: string;
+  /** Base64 bitmask of cells ever seen (or revealed by master brush). */
+  explored: string;
+  columns: number;
+  rows: number;
+}
+
 export const UpdateMapRequestSchema = z
   .object({
     name: mapName,
     subtitle: mapSubtitle,
-    /** A new picture keeps the grid (and the walls, later): a redrawn map of the same place. */
+    /** A new picture keeps the grid (and the walls): a redrawn map of the same place. */
     imageAssetId: AssetIdSchema,
     grid: MapGridSchema,
     /** Where heroes moved onto the map stand first; `null`: the middle of the map. */
     entry: MapCellSchema.nullable(),
+    fog: MapFogConfigSchema,
+    walls: z.array(MapWallSchema).max(MAP_LIMITS.wallsPerMap),
+    lights: z.array(MapLightSchema).max(MAP_LIMITS.lightsPerMap),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'Нечего менять');
@@ -386,6 +445,13 @@ export interface PartyMapDto {
   marks: MapMarkDto[];
   /** Master-only trigger regions on this map; always empty for players. */
   triggers: MapTriggerDto[];
+  fog: MapFogConfig;
+  /** Master-only wall and door segments; always empty for players. */
+  walls: MapWall[];
+  /** Master-only light sources; always empty for players. */
+  lights: MapLight[];
+  /** Present for players when fog of war is enabled on this map. */
+  vision?: MapVisionDto;
   createdAt: string;
   updatedAt: string;
 }

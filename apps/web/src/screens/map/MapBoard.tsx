@@ -7,6 +7,7 @@ import {
   type Cell,
   type Footprint,
 } from '@itd/game-logic';
+import type { MapFogConfig, MapLight, MapWall } from '@itd/schema';
 import { GameIcon, type GameIconId } from '../../ui/GameIcon';
 import { conePoints } from './markView';
 import { MapToken, type MapTokenProps, type TokenViewer } from './MapToken';
@@ -91,6 +92,13 @@ export interface BoardTrigger {
   firedCount: number;
 }
 
+/** Active master fog-of-war tool on `MapBoard`. */
+export interface BoardFogTool {
+  kind: 'wall' | 'door' | 'light' | 'brush-reveal' | 'brush-hide';
+  snap?: boolean;
+  brushSize?: number;
+}
+
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM_FLOOR = 6;
 const MAX_ZOOM_CEIL = 12;
@@ -119,6 +127,8 @@ type Gesture =
   | { kind: 'draw'; points: { x: number; y: number }[] }
   | { kind: 'shape'; shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }
   | { kind: 'trigger-draw'; start: Cell; cur: Cell }
+  | { kind: 'wall-draw'; wallKind: 'wall' | 'door'; x1: number; y1: number; x2: number; y2: number }
+  | { kind: 'fog-brush'; mode: 'reveal' | 'hide'; cells: Map<string, Cell> }
   | { kind: 'mark-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
   | {
       kind: 'token';
@@ -187,6 +197,18 @@ export const MapBoard: React.FC<{
   triggerDraw?: boolean;
   onTriggerDrawComplete?: (rect: { x: number; y: number; width: number; height: number }) => void;
   onCancelTriggerDraw?: () => void;
+  /** Master-only fog walls, doors, lights and fog editing tools. */
+  fog?: MapFogConfig;
+  walls?: MapWall[];
+  lights?: MapLight[];
+  fogTool?: BoardFogTool | null;
+  onWallComplete?: (wall: { x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' }) => void;
+  onToggleDoor?: (wallId: string) => void;
+  onRemoveWall?: (wallId: string) => void;
+  onPlaceLight?: (at: { x: number; y: number }) => void;
+  onRemoveLight?: (lightId: string) => void;
+  onBrushFog?: (cells: Cell[], mode: 'reveal' | 'hide') => void;
+  onCancelFogTool?: () => void;
   selectedMarkId?: string | null;
   onMarkClick?: (mark: BoardMark) => void;
   onRemoveMark?: (markId: string) => void;
@@ -235,6 +257,17 @@ export const MapBoard: React.FC<{
   triggerDraw = false,
   onTriggerDrawComplete,
   onCancelTriggerDraw,
+  fog,
+  walls = [],
+  lights = [],
+  fogTool = null,
+  onWallComplete,
+  onToggleDoor,
+  onRemoveWall,
+  onPlaceLight,
+  onRemoveLight,
+  onBrushFog,
+  onCancelFogTool,
   selectedMarkId = null,
   onMarkClick,
   onRemoveMark,
@@ -448,6 +481,7 @@ export const MapBoard: React.FC<{
         if (placement) onCancelPlacement?.();
         if (markTool) onCancelMarkTool?.();
         if (triggerDraw) onCancelTriggerDraw?.();
+        if (fogTool) onCancelFogTool?.();
       }
       if (!step) return;
       event.preventDefault();
@@ -464,7 +498,9 @@ export const MapBoard: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [
     clampCamera,
+    fogTool,
     markTool,
+    onCancelFogTool,
     onCancelMarkTool,
     onCancelPlacement,
     onCancelTriggerDraw,
@@ -474,6 +510,30 @@ export const MapBoard: React.FC<{
     triggerDraw,
     tryStep,
   ]);
+
+  const snapWallPoint = (wx: number, wy: number, snap: boolean) => {
+    const cx = Math.max(0, Math.min(width, wx));
+    const cy = Math.max(0, Math.min(height, wy));
+    if (!snap) return { x: Math.round(cx), y: Math.round(cy) };
+    const step = grid.cell / 2;
+    return {
+      x: Math.max(0, Math.min(width, Math.round((cx - grid.offsetX) / step) * step + grid.offsetX)),
+      y: Math.max(0, Math.min(height, Math.round((cy - grid.offsetY) / step) * step + grid.offsetY)),
+    };
+  };
+
+  const addBrushStamp = (bucket: Map<string, Cell>, centerCell: Cell, radius: number) => {
+    const r = Math.max(0, radius - 1);
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const cx = centerCell.x + dx;
+        const cy = centerCell.y + dy;
+        if (cx >= 0 && cy >= 0 && cx < columns && cy < rows) {
+          bucket.set(`${cx},${cy}`, { x: cx, y: cy });
+        }
+      }
+    }
+  };
 
   const onViewportDown = (event: React.PointerEvent) => {
     if (event.button !== 0 || gesture) return;
@@ -496,6 +556,26 @@ export const MapBoard: React.FC<{
       const from = cellAt(world.x, world.y);
       setGesture({ kind: 'ruler', from, to: from });
       return;
+    }
+    if (viewer === 'master' && fogTool) {
+      if (fogTool.kind === 'wall' || fogTool.kind === 'door') {
+        const pt = snapWallPoint(world.x, world.y, fogTool.snap !== false);
+        setGesture({ kind: 'wall-draw', wallKind: fogTool.kind, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+        return;
+      }
+      if (fogTool.kind === 'light') {
+        onPlaceLight?.({
+          x: Math.round(Math.max(0, Math.min(width, world.x))),
+          y: Math.round(Math.max(0, Math.min(height, world.y))),
+        });
+        return;
+      }
+      if (fogTool.kind === 'brush-reveal' || fogTool.kind === 'brush-hide') {
+        const cells = new Map<string, Cell>();
+        addBrushStamp(cells, cellAt(world.x, world.y), fogTool.brushSize ?? 1);
+        setGesture({ kind: 'fog-brush', mode: fogTool.kind === 'brush-reveal' ? 'reveal' : 'hide', cells });
+        return;
+      }
     }
     if (viewer === 'master' && triggerDraw) {
       const raw = cellAt(world.x, world.y);
@@ -686,6 +766,17 @@ export const MapBoard: React.FC<{
       });
       return;
     }
+    if (gesture.kind === 'wall-draw') {
+      const pt = snapWallPoint(world.x, world.y, fogTool?.snap !== false);
+      setGesture({ ...gesture, x2: pt.x, y2: pt.y });
+      return;
+    }
+    if (gesture.kind === 'fog-brush') {
+      const next = new Map(gesture.cells);
+      addBrushStamp(next, cellAt(world.x, world.y), fogTool?.brushSize ?? 1);
+      if (next.size !== gesture.cells.size) setGesture({ ...gesture, cells: next });
+      return;
+    }
     if (gesture.kind === 'mark-drag') {
       const dx = world.x - gesture.startX;
       const dy = world.y - gesture.startY;
@@ -737,6 +828,20 @@ export const MapBoard: React.FC<{
       const h = Math.abs(gesture.cur.y - gesture.start.y) + 1;
       onTriggerDrawComplete?.({ x, y, width: w, height: h });
     }
+    if (gesture.kind === 'wall-draw') {
+      if (Math.hypot(gesture.x2 - gesture.x1, gesture.y2 - gesture.y1) >= 8) {
+        onWallComplete?.({
+          kind: gesture.wallKind,
+          x1: Math.round(gesture.x1),
+          y1: Math.round(gesture.y1),
+          x2: Math.round(gesture.x2),
+          y2: Math.round(gesture.y2),
+        });
+      }
+    }
+    if (gesture.kind === 'fog-brush') {
+      if (gesture.cells.size > 0) onBrushFog?.([...gesture.cells.values()], gesture.mode);
+    }
     if (gesture.kind === 'mark-drag') {
       const mark = marks.find((m) => m.id === gesture.id);
       if (gesture.moved) onMoveMark?.(gesture.id, { x: gesture.x, y: gesture.y });
@@ -783,6 +888,10 @@ export const MapBoard: React.FC<{
   const liveDraw = gesture?.kind === 'draw' ? gesture : null;
   const liveShape = gesture?.kind === 'shape' ? gesture : null;
   const liveTrigger = gesture?.kind === 'trigger-draw' ? gesture : null;
+  const liveWall = gesture?.kind === 'wall-draw' ? gesture : null;
+  const liveBrush = gesture?.kind === 'fog-brush' ? gesture : null;
+  const wallColor = fog?.wallColor ?? '#d4a94e';
+  const doorColor = fog?.doorColor ?? '#4fa3c7';
   const draggedMark = gesture?.kind === 'mark-drag' ? gesture : null;
   const visibleMarks = marks.filter((mark) => viewer === 'master' || !mark.hidden);
   const vectorMarks = visibleMarks.filter((m) => m.kind === 'drawing' || m.kind === 'shape');
@@ -826,7 +935,7 @@ export const MapBoard: React.FC<{
       data-gesture={gesture?.kind}
       data-zooming={zooming ? '' : undefined}
       data-aligning={alignGrid ? '' : undefined}
-      data-placing={needsHoverPreview || triggerDraw ? '' : undefined}
+      data-placing={needsHoverPreview || triggerDraw || Boolean(fogTool) ? '' : undefined}
       onPointerDown={onViewportDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -838,6 +947,7 @@ export const MapBoard: React.FC<{
       onContextMenu={(event) => {
         event.preventDefault();
         if (placement) onCancelPlacement?.();
+        else if (fogTool) onCancelFogTool?.();
         else if (triggerDraw) onCancelTriggerDraw?.();
         else if (markTool) onCancelMarkTool?.();
       }}
@@ -904,6 +1014,136 @@ export const MapBoard: React.FC<{
               height: (Math.abs(liveTrigger.cur.y - liveTrigger.start.y) + 1) * grid.cell,
             }}
           />
+        )}
+        {/* Master-only walls, doors, lights and fog brush strokes (never shown to players). */}
+        {viewer === 'master' && (walls.length > 0 || lights.length > 0 || liveWall || liveBrush) && (
+          <svg className="pointer-events-none absolute inset-0 z-[4]" width={width} height={height}>
+            {lights.map((light) => {
+              const pxPerFt = grid.cell / Math.max(1, grid.feetPerCell);
+              const brightR = light.brightFeet * pxPerFt;
+              const totalR = (light.brightFeet + light.dimFeet) * pxPerFt;
+              return (
+                <g key={light.id}>
+                  {totalR > 0 && (
+                    <circle
+                      cx={light.x}
+                      cy={light.y}
+                      r={totalR}
+                      fill={light.color}
+                      fillOpacity={0.08}
+                      stroke={light.color}
+                      strokeOpacity={0.45}
+                      strokeDasharray="6 4"
+                      strokeWidth={2}
+                    />
+                  )}
+                  {brightR > 0 && (
+                    <circle
+                      cx={light.x}
+                      cy={light.y}
+                      r={brightR}
+                      fill={light.color}
+                      fillOpacity={0.14}
+                      stroke={light.color}
+                      strokeOpacity={0.75}
+                      strokeWidth={2}
+                    />
+                  )}
+                  <circle
+                    cx={light.x}
+                    cy={light.y}
+                    r={10}
+                    fill={light.color}
+                    stroke="#0b0d12"
+                    strokeWidth={2}
+                    style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                    onContextMenu={(e) => {
+                      if (!onRemoveLight) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onRemoveLight(light.id);
+                    }}
+                  >
+                    <title>Источник света ({light.brightFeet}/{light.dimFeet} фт) · ПКМ — удалить</title>
+                  </circle>
+                </g>
+              );
+            })}
+            {walls.map((w) => {
+              const stroke = w.color ?? (w.kind === 'door' ? doorColor : wallColor);
+              const isOpen = w.kind === 'door' && Boolean(w.open);
+              return (
+                <g key={w.id}>
+                  <line
+                    x1={w.x1}
+                    y1={w.y1}
+                    x2={w.x2}
+                    y2={w.y2}
+                    stroke={stroke}
+                    strokeWidth={w.kind === 'door' ? 6 : 5}
+                    strokeLinecap="round"
+                    strokeDasharray={isOpen ? '8 8' : undefined}
+                    strokeOpacity={isOpen ? 0.45 : 0.95}
+                  />
+                  {/* Wider invisible hit-line so clicking doors / right-clicking walls is effortless. */}
+                  <line
+                    x1={w.x1}
+                    y1={w.y1}
+                    x2={w.x2}
+                    y2={w.y2}
+                    stroke="transparent"
+                    strokeWidth={18}
+                    strokeLinecap="round"
+                    style={{ pointerEvents: 'stroke', cursor: w.kind === 'door' ? 'pointer' : 'default' }}
+                    onPointerDown={(e) => {
+                      if (e.button === 0 && w.kind === 'door' && onToggleDoor && !fogTool) {
+                        e.stopPropagation();
+                        onToggleDoor(w.id);
+                      }
+                    }}
+                    onContextMenu={(e) => {
+                      if (!onRemoveWall) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onRemoveWall(w.id);
+                    }}
+                  >
+                    <title>
+                      {w.kind === 'door'
+                        ? isOpen
+                          ? 'Открытая дверь · ЛКМ — закрыть, ПКМ — удалить'
+                          : 'Закрытая дверь · ЛКМ — открыть, ПКМ — удалить'
+                        : 'Стена · ПКМ — удалить'}
+                    </title>
+                  </line>
+                </g>
+              );
+            })}
+            {liveWall && (
+              <line
+                x1={liveWall.x1}
+                y1={liveWall.y1}
+                x2={liveWall.x2}
+                y2={liveWall.y2}
+                stroke={liveWall.wallKind === 'door' ? doorColor : wallColor}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeDasharray="6 6"
+              />
+            )}
+            {liveBrush &&
+              [...liveBrush.cells.values()].map((c) => (
+                <rect
+                  key={`${c.x},${c.y}`}
+                  x={grid.offsetX + c.x * grid.cell}
+                  y={grid.offsetY + c.y * grid.cell}
+                  width={grid.cell}
+                  height={grid.cell}
+                  fill={liveBrush.mode === 'reveal' ? '#7fb069' : '#d14949'}
+                  fillOpacity={0.32}
+                />
+              ))}
+          </svg>
         )}
         {path && path.length > 1 && (
           <svg className="ui-board__path" data-ok={ok ? '' : undefined} width={width} height={height}>

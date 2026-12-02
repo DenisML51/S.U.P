@@ -2,6 +2,7 @@ import type {
   CreateMapRequest,
   CreateMarkRequest,
   CreateTriggerRequest,
+  FogBrushRequest,
   MapMarkDto,
   MapTokenDto,
   MapTriggerDto,
@@ -266,6 +267,10 @@ export const api = {
       apiClient.request<MapTriggerDto>(`/parties/${encode(partyId)}/triggers/${encode(triggerId)}`, { method: 'PATCH', body }),
     removeTrigger: (partyId: string, triggerId: string) =>
       apiClient.request<void>(`/parties/${encode(partyId)}/triggers/${encode(triggerId)}`, { method: 'DELETE' }),
+    brushFog: (partyId: string, mapId: string, body: FogBrushRequest) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/fog/brush`, { method: 'POST', body }),
+    resetFog: (partyId: string, mapId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/fog/reset`, { method: 'POST' }),
   },
   rolls: {
     list: (id: string) => apiClient.request<TableRollsDto>(`/parties/${encode(id)}/rolls`),

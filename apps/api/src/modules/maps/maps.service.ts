@@ -1,6 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { canStand, cellSteps, footprintInside, straightPath, turnSpeedFeet } from '@itd/game-logic';
 import {
+  bitmaskSize,
+  canStand,
+  cellSteps,
+  computeVisibleCells,
+  encodeBitmask,
+  footprintInside,
+  heroDarkvisionFeet,
+  isCellSet,
+  mergeBitmasks,
+  pathBlockedByWalls,
+  setCell,
+  straightPath,
+  turnSpeedFeet,
+} from '@itd/game-logic';
+import {
+  DEFAULT_MAP_FOG,
   DEFAULT_MAP_GRID,
   DrawingMarkDataSchema,
   IconMarkDataSchema,
@@ -12,12 +27,14 @@ import {
   type CreateMapRequestSchema,
   type CreateMarkRequestSchema,
   type CreateTriggerRequestSchema,
+  type FogBrushRequestSchema,
   type MapCell,
   type MapGrid,
   type MapMarkDto,
   type MapTokenDto,
   type MapTokenNpcView,
   type MapTriggerDto,
+  type MapVisionDto,
   type MoveTokenRequestSchema,
   type PartyMapDto,
   type PingMapRequestSchema,
@@ -37,6 +54,7 @@ import type { Database, Transaction } from '../../db/client';
 import {
   assets,
   characters,
+  mapExplored,
   mapMarks,
   mapTokens,
   mapTriggers,
@@ -68,6 +86,7 @@ type PingMap = z.output<typeof PingMapRequestSchema>;
 type ShowMapTitle = z.output<typeof ShowMapTitleRequestSchema>;
 type CreateTrigger = z.output<typeof CreateTriggerRequestSchema>;
 type UpdateTrigger = z.output<typeof UpdateTriggerRequestSchema>;
+type FogBrush = z.output<typeof FogBrushRequestSchema>;
 
 const MAPS_EVENT = { event: 'party.maps' } as const;
 const mapNotFound = () => notFound('Карта не найдена');
@@ -135,7 +154,9 @@ export function mapDto(
   tokens: MapTokenDto[] = [],
   marks: MapMarkDto[] = [],
   triggers: MapTriggerDto[] = [],
+  options: { isMaster?: boolean; vision?: MapVisionDto } = {},
 ): PartyMapDto {
+  const isMaster = options.isMaster ?? true;
   return {
     id: row.id,
     name: row.name,
@@ -148,10 +169,31 @@ export function mapDto(
     position: row.position,
     tokens,
     marks,
-    triggers,
+    triggers: isMaster ? triggers : [],
+    fog: row.fog ?? DEFAULT_MAP_FOG,
+    walls: isMaster ? (row.walls ?? []) : [],
+    lights: isMaster ? (row.lights ?? []) : [],
+    ...(options.vision ? { vision: options.vision } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function footprintVisible(x: number, y: number, size: number, mask: Uint8Array, columns: number, rows: number): boolean {
+  for (let dy = 0; dy < size; dy++) {
+    for (let dx = 0; dx < size; dx++) {
+      const cx = x + dx;
+      const cy = y + dy;
+      if (cx >= 0 && cy >= 0 && cx < columns && cy < rows && isCellSet(mask, cx, cy, columns)) return true;
+    }
+  }
+  return false;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 /** The master's own picture, no larger than a map may be; its size becomes the map's. */
@@ -290,35 +332,143 @@ export class MapsService {
 
     // Player view: only the map(s) where the player's own visible hero stands, with hidden tokens & marks omitted.
     const heroes = await this.db
-      .select({ id: partyHeroes.id, userId: partyHeroes.userId, hidden: partyHeroes.hidden })
+      .select({
+        id: partyHeroes.id,
+        userId: partyHeroes.userId,
+        characterId: partyHeroes.characterId,
+        hidden: partyHeroes.hidden,
+      })
       .from(partyHeroes)
       .where(eq(partyHeroes.partyId, partyId));
     const hiddenHeroIds = new Set(heroes.filter((h) => h.hidden).map((h) => h.id));
-    const myHeroIds = new Set(heroes.filter((h) => h.userId === userId).map((h) => h.id));
+    const myHeroes = heroes.filter((h) => h.userId === userId);
+    const myHeroIds = new Set(myHeroes.map((h) => h.id));
 
     const visibleTokens = tokenRows.filter((row) => !row.hidden && !(row.heroId && hiddenHeroIds.has(row.heroId)));
-    const myMapIds = new Set(
-      visibleTokens.filter((row) => row.kind === 'hero' && row.heroId && myHeroIds.has(row.heroId)).map((row) => row.mapId),
-    );
+    const myHeroTokens = visibleTokens.filter((row) => row.kind === 'hero' && row.heroId && myHeroIds.has(row.heroId));
+    const myMapIds = new Set(myHeroTokens.map((row) => row.mapId));
     if (myMapIds.size === 0) return [];
 
-    const tokensByMap = new Map<string, MapTokenDto[]>();
-    for (const row of visibleTokens) {
-      if (!myMapIds.has(row.mapId)) continue;
-      const list = tokensByMap.get(row.mapId) ?? [];
-      list.push(tokenDto(row, row.npcId ? npcViewById.get(row.npcId) : undefined));
-      tokensByMap.set(row.mapId, list);
+    const playerMaps = mapRows.filter((row) => myMapIds.has(row.id));
+    const needsFog = playerMaps.some((m) => m.fog?.enabled);
+
+    // Load darkvision & explored memory only when at least one visible map has fog enabled.
+    const darkvisionByHero = new Map<string, number>();
+    const exploredByKey = new Map<string, Uint8Array>();
+    if (needsFog) {
+      const myCharIds = myHeroes.map((h) => h.characterId);
+      const [charRows, exploredRows] = await Promise.all([
+        myCharIds.length > 0
+          ? this.db
+              .select({ id: characters.id, data: characters.data })
+              .from(characters)
+              .where(and(eq(characters.userId, userId), inArray(characters.id, myCharIds)))
+          : Promise.resolve([]),
+        this.db
+          .select()
+          .from(mapExplored)
+          .where(and(inArray(mapExplored.mapId, [...myMapIds]), inArray(mapExplored.heroId, [...myHeroIds]))),
+      ]);
+      const charById = new Map(charRows.map((c) => [c.id, c.data]));
+      for (const h of myHeroes) {
+        const raw = charById.get(h.characterId);
+        darkvisionByHero.set(h.id, raw ? heroDarkvisionFeet(migrateCharacter(raw)) : 0);
+      }
+      for (const e of exploredRows) {
+        exploredByKey.set(`${e.mapId}:${e.heroId}`, new Uint8Array(e.cells));
+      }
     }
-    const marksByMap = new Map<string, MapMarkDto[]>();
-    for (const row of markRows) {
-      if (row.hidden || !myMapIds.has(row.mapId)) continue;
-      const list = marksByMap.get(row.mapId) ?? [];
-      list.push(markDto(row));
-      marksByMap.set(row.mapId, list);
+
+    const result: PartyMapDto[] = [];
+    for (const row of playerMaps) {
+      const mapTokensRaw = visibleTokens.filter((t) => t.mapId === row.id);
+      const mapMarksRaw = markRows.filter((m) => !m.hidden && m.mapId === row.id);
+
+      if (!row.fog?.enabled) {
+        result.push(
+          mapDto(
+            row,
+            mapTokensRaw.map((t) => tokenDto(t, t.npcId ? npcViewById.get(t.npcId) : undefined)),
+            mapMarksRaw.map(markDto),
+            [],
+            { isMaster: false },
+          ),
+        );
+        continue;
+      }
+
+      const { columns, rows: mapRowsCount } = mapCells(row, row.grid);
+      const byteLen = bitmaskSize(columns, mapRowsCount);
+      let combinedVisible: Uint8Array = new Uint8Array(byteLen);
+      let combinedExplored: Uint8Array = new Uint8Array(byteLen);
+      const myTokensHere = myHeroTokens.filter((t) => t.mapId === row.id && t.heroId);
+
+      for (const hTok of myTokensHere) {
+        const heroId = hTok.heroId!;
+        const dv = darkvisionByHero.get(heroId) ?? 0;
+        const vis = computeVisibleCells(
+          { x: hTok.x, y: hTok.y },
+          hTok.size,
+          row.grid,
+          columns,
+          mapRowsCount,
+          row.walls ?? [],
+          row.lights ?? [],
+          row.fog.ambientLight,
+          dv,
+        );
+        combinedVisible = mergeBitmasks(combinedVisible, vis);
+
+        const prevRaw = exploredByKey.get(`${row.id}:${heroId}`);
+        const prev = new Uint8Array(byteLen);
+        if (prevRaw) prev.set(prevRaw.subarray(0, byteLen));
+        const nextExplored = mergeBitmasks(prev, vis);
+        combinedExplored = mergeBitmasks(combinedExplored, nextExplored);
+
+        if (!prevRaw || !bytesEqual(prev, nextExplored)) {
+          await this.db
+            .insert(mapExplored)
+            .values({ mapId: row.id, heroId, cells: Buffer.from(nextExplored), updatedAt: new Date() })
+            .onConflictDoUpdate({
+              target: [mapExplored.mapId, mapExplored.heroId],
+              set: { cells: Buffer.from(nextExplored), updatedAt: new Date() },
+            });
+        }
+      }
+
+      // Honest server-side filtering: players only receive tokens inside their current line of sight (plus their own hero).
+      const filteredTokens = mapTokensRaw
+        .filter(
+          (t) =>
+            (t.kind === 'hero' && t.heroId && myHeroIds.has(t.heroId)) ||
+            footprintVisible(t.x, t.y, t.size, combinedVisible, columns, mapRowsCount),
+        )
+        .map((t) => tokenDto(t, t.npcId ? npcViewById.get(t.npcId) : undefined));
+
+      // Marks are visible if their cell is visible or already explored.
+      const filteredMarks = mapMarksRaw
+        .filter((m) => {
+          const cx = Math.floor((m.x - row.grid.offsetX) / row.grid.cell);
+          const cy = Math.floor((m.y - row.grid.offsetY) / row.grid.cell);
+          if (cx < 0 || cy < 0 || cx >= columns || cy >= mapRowsCount) return true;
+          return isCellSet(combinedVisible, cx, cy, columns) || isCellSet(combinedExplored, cx, cy, columns);
+        })
+        .map(markDto);
+
+      result.push(
+        mapDto(row, filteredTokens, filteredMarks, [], {
+          isMaster: false,
+          vision: {
+            visible: encodeBitmask(combinedVisible),
+            explored: encodeBitmask(combinedExplored),
+            columns,
+            rows: mapRowsCount,
+          },
+        }),
+      );
     }
-    return mapRows
-      .filter((row) => myMapIds.has(row.id))
-      .map((row) => mapDto(row, tokensByMap.get(row.id) ?? [], marksByMap.get(row.id) ?? []));
+
+    return result;
   }
 
   create(userId: string, partyId: string, input: CreateMap): Promise<PartyMapDto> {
@@ -377,14 +527,18 @@ export class MapsService {
             height: size.height,
             grid,
             entry,
+            fog: input.fog,
+            walls: input.walls,
+            lights: input.lights,
             updatedAt: new Date(),
           })
           .where(where)
           .returning();
 
-        const [existingTokens, existingMarks] = await Promise.all([
+        const [existingTokens, existingMarks, existingTriggers] = await Promise.all([
           tx.select().from(mapTokens).where(eq(mapTokens.mapId, mapId)).orderBy(asc(mapTokens.createdAt)),
           tx.select().from(mapMarks).where(eq(mapMarks.mapId, mapId)).orderBy(asc(mapMarks.createdAt)),
+          tx.select().from(mapTriggers).where(eq(mapTriggers.mapId, mapId)).orderBy(asc(mapTriggers.createdAt)),
         ]);
 
         // If the grid shrank, keep every token inside it.
@@ -399,7 +553,7 @@ export class MapsService {
             tokens.push(tokenDto(t));
           }
         }
-        return mapDto(updated!, tokens, existingMarks.map(markDto));
+        return mapDto(updated!, tokens, existingMarks.map(markDto), existingTriggers.map(triggerDto));
       },
       MAPS_EVENT,
     );
@@ -435,6 +589,9 @@ export class MapsService {
             height: source.height,
             grid: source.grid,
             entry: source.entry,
+            fog: source.fog,
+            walls: source.walls,
+            lights: source.lights,
             position: source.position + 1,
           })
           .returning();
@@ -764,6 +921,15 @@ export class MapsService {
             .map((s) => ({ x: s.x, y: s.y, size: s.size }));
           if (!canStand({ x: input.x, y: input.y, size: token.size }, others, columns, rows))
             throw conflictError('Клетка занята');
+
+          // Walls and closed doors block player movement (master moves unrestricted).
+          const walkCheck =
+            input.path && input.path.length > 0
+              ? input.path
+              : straightPath({ x: token.x, y: token.y }, { x: input.x, y: input.y });
+          if (map.walls.length > 0 && pathBlockedByWalls(walkCheck, token.size, map.grid, map.walls)) {
+            throw conflictError('Путь преграждает стена или закрытая дверь');
+          }
         }
 
         let [updated] = await tx
@@ -781,7 +947,7 @@ export class MapsService {
           : members.map((m) => m.userId);
 
         const triggerEvents: { audience: string[]; event: WsServerMessage }[] = [];
-        let mapsChanged = false;
+        let mapsChanged = Boolean(map.fog?.enabled);
         let transferred = false;
 
         // Triggers fire ONLY when a player walks their own hero into a trigger region (never on master moves).
@@ -1268,6 +1434,79 @@ export class MapsService {
           .where(and(eq(mapTriggers.id, triggerId), eq(mapTriggers.partyId, partyId)))
           .returning({ id: mapTriggers.id });
         if (removed.length === 0) throw triggerNotFound();
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Fog of War (M6)
+  // -------------------------------------------------------------------------------------------
+
+  /** Master brush to manually reveal or re-hide explored fog cells for heroes on a map. */
+  brushFog(userId: string, partyId: string, mapId: string, input: FogBrush): Promise<void> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [map] = await tx
+          .select()
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw mapNotFound();
+        const { columns, rows } = mapCells(map, map.grid);
+        const byteLen = bitmaskSize(columns, rows);
+
+        const [heroTokens, existingRows] = await Promise.all([
+          tx
+            .select({ heroId: mapTokens.heroId })
+            .from(mapTokens)
+            .where(and(eq(mapTokens.mapId, mapId), eq(mapTokens.kind, 'hero'))),
+          tx.select().from(mapExplored).where(eq(mapExplored.mapId, mapId)),
+        ]);
+
+        const heroIds = new Set<string>();
+        for (const t of heroTokens) if (t.heroId) heroIds.add(t.heroId);
+        for (const r of existingRows) heroIds.add(r.heroId);
+        const existingByHero = new Map(existingRows.map((r) => [r.heroId, new Uint8Array(r.cells)]));
+        const val = input.mode === 'reveal';
+
+        for (const heroId of heroIds) {
+          const prev = new Uint8Array(byteLen);
+          const raw = existingByHero.get(heroId);
+          if (raw) prev.set(raw.subarray(0, byteLen));
+          for (const c of input.cells) {
+            if (c.x >= 0 && c.y >= 0 && c.x < columns && c.y < rows) {
+              setCell(prev, c.x, c.y, columns, val);
+            }
+          }
+          await tx
+            .insert(mapExplored)
+            .values({ mapId, heroId, cells: Buffer.from(prev), updatedAt: new Date() })
+            .onConflictDoUpdate({
+              target: [mapExplored.mapId, mapExplored.heroId],
+              set: { cells: Buffer.from(prev), updatedAt: new Date() },
+            });
+        }
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  /** Clears all explored fog memory on a map so players start fresh. */
+  resetFog(userId: string, partyId: string, mapId: string): Promise<void> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [map] = await tx
+          .select({ id: partyMaps.id })
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw mapNotFound();
+        await tx.delete(mapExplored).where(eq(mapExplored.mapId, mapId));
       },
       MAPS_EVENT,
     );

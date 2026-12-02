@@ -7,6 +7,7 @@ import { useMapPings, useMapStore, useMapTitle, useTriggerTexts } from '../../st
 import { Dialog } from '../../ui/Dialog';
 import { Prose } from '../../ui/Prose';
 import { Button } from '../../ui/primitives';
+import { FogCanvas } from './FogCanvas';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard } from './MapBoard';
 import { MarkNoteDialog, toBoardMark } from './markView';
@@ -155,7 +156,11 @@ export const PlayerMapBackdrop: React.FC<{
               const found = map.marks.find((m) => m.id === clicked.id);
               if (found?.note) setOpenNote(found);
             }}
-          />
+          >
+            {map.fog.enabled && map.vision && (
+              <FogCanvas width={map.width} height={map.height} grid={map.grid} vision={map.vision} />
+            )}
+          </MapBoard>
         </motion.div>
       </AnimatePresence>
       <MarkNoteDialog mark={openNote} setting={party.setting} onClose={() => setOpenNote(null)} />
