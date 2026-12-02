@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { CharacterPreview } from '@itd/schema';
+import type { CharacterPreview, DeletedCharacterDto } from '@itd/schema';
+import { toast } from 'react-hot-toast';
+import { api } from '../../data/api/client';
+import { locale } from '../../i18n';
 import { useCharacterStore } from '../../store/useCharacterStore';
+import { useSessionStore } from '../../store/useSessionStore';
 import { CharacterArt, fullArtSrc } from '../../ui/CharacterArt';
 import { describeOrigin } from '../../ui/characterLabels';
-import { ConfirmDialog } from '../../ui/Dialog';
+import { ConfirmDialog, Dialog } from '../../ui/Dialog';
 import { Button, IconButton, Panel, cx } from '../../ui/primitives';
 import { SETTING_ART } from '../../ui/art';
 import { SettingBackdrop } from '../../ui/SettingBackdrop';
@@ -63,6 +67,7 @@ export const HeroSelect: React.FC<HeroSelectProps> = ({ onCreate, onHome, onOpen
   useDocumentSetting('service');
 
   const [pendingDelete, setPendingDelete] = useState<CharacterPreview | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const play = useCallback(
@@ -208,6 +213,9 @@ export const HeroSelect: React.FC<HeroSelectProps> = ({ onCreate, onHome, onOpen
             <Button variant="ghost" size="sm" icon={<IconImport width={16} height={16} />} onClick={() => fileInput.current?.click()}>
               Импорт
             </Button>
+            <Button variant="ghost" size="sm" icon={<IconTrash width={15} height={15} />} onClick={() => setTrashOpen(true)}>
+              Корзина
+            </Button>
             <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" onChange={onImport} />
           </div>
 
@@ -260,7 +268,96 @@ export const HeroSelect: React.FC<HeroSelectProps> = ({ onCreate, onHome, onOpen
           setPendingDelete(null);
         }}
       />
+      <TrashDialog open={trashOpen} onClose={() => setTrashOpen(false)} />
     </SettingScope>
+  );
+};
+
+const TrashDialog: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
+  const [items, setItems] = useState<DeletedCharacterDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setItems(null);
+    setError(null);
+    api.characters
+      .deleted()
+      .then((list) => {
+        if (!cancelled) setItems(list);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Не удалось загрузить корзину с сервера.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const restore = async (hero: DeletedCharacterDto) => {
+    setBusyId(hero.id);
+    try {
+      await api.characters.restore(hero.id);
+      await useSessionStore.getState().syncNow();
+      setItems((prev) => (prev ? prev.filter((item) => item.id !== hero.id) : prev));
+      toast.success(`Восстановлен: ${hero.name}`);
+    } catch {
+      toast.error('Не удалось восстановить героя');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      setting="service"
+      width="md"
+      eyebrow="Удалённые герои"
+      title="Корзина"
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Закрыть
+        </Button>
+      }
+    >
+      {error && <p className="py-4 text-sm text-danger">{error}</p>}
+      {!error && !items && <p className="animate-pulse py-4 text-sm text-ink-faint">Открываем корзину…</p>}
+      {!error && items && items.length === 0 && (
+        <p className="py-4 text-sm text-ink-faint">Корзина пуста — удалённые герои появятся здесь.</p>
+      )}
+      {!error && items && items.length > 0 && (
+        <ul className="max-h-[45vh] divide-y divide-line/40 overflow-y-auto pr-1">
+          {items.map((hero) => (
+            <li key={hero.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <div className="min-w-0">
+                <div className="truncate font-medium text-ink">{hero.name}</div>
+                <div className="text-xs text-ink-faint">
+                  удалён{' '}
+                  {new Date(hero.deletedAt).toLocaleString(locale, {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </div>
+              </div>
+              <Button
+                size="row"
+                variant="secondary"
+                disabled={busyId !== null}
+                onClick={() => void restore(hero)}
+              >
+                {busyId === hero.id ? 'Восстанавливаем…' : 'Восстановить'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   );
 };
 

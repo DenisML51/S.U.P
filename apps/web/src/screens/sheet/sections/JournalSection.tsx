@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import type { Character, HistoryEntry, HistoryEntryType } from '@itd/schema';
+import React, { useEffect, useMemo, useState } from 'react';
+import { migrateCharacter, type Character, type CharacterRevisionSummaryDto, type HistoryEntry, type HistoryEntryType } from '@itd/schema';
+import { toast } from 'react-hot-toast';
+import { api } from '../../../data/api/client';
 import { useCharacterStore } from '../../../store/useCharacterStore';
+import { Dialog } from '../../../ui/Dialog';
 import { Ledger, LedgerGroup } from '../../../ui/Ledger';
-import { cx } from '../../../ui/primitives';
+import { Button, cx } from '../../../ui/primitives';
 import { foldRepeats } from '../parts/history';
 import { locale } from '../../../i18n';
 
@@ -53,6 +56,7 @@ const byDay = (entries: HistoryEntry[]) => {
 /** The hero's chronicle: every roll, wound and find, as it happened at the table. */
 export const JournalSection: React.FC<{ character: Character }> = ({ character }) => {
   const [filter, setFilter] = useState<Filter>('all');
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
   const undo = useCharacterStore((s) => s.undo);
   const undoIds = useCharacterStore((s) => s.undoable);
   const undoable = useMemo(() => new Set(undoIds), [undoIds]);
@@ -77,7 +81,19 @@ export const JournalSection: React.FC<{ character: Character }> = ({ character }
           </button>
         ))}
       </nav>
-      <Ledger log scroll={false} title="Журнал" aside={<span>{`записей: ${entries.length}`}</span>}>
+      <Ledger
+        log
+        scroll={false}
+        title="Журнал"
+        aside={
+          <span className="flex items-center gap-3">
+            <span>{`записей: ${entries.length}`}</span>
+            <Button size="row" variant="ghost" onClick={() => setRevisionsOpen(true)}>
+              Снимки
+            </Button>
+          </span>
+        }
+      >
         {groups.map((group) => (
           <React.Fragment key={group.key}>
             <LedgerGroup>{group.title}</LedgerGroup>
@@ -107,6 +123,106 @@ export const JournalSection: React.FC<{ character: Character }> = ({ character }
         ))}
         {groups.length === 0 && <li className="py-6 text-sm opacity-60">Записей пока нет: броски, раны и находки появятся здесь сами.</li>}
       </Ledger>
+      <RevisionsDialog open={revisionsOpen} characterId={character.id} onClose={() => setRevisionsOpen(false)} />
     </div>
+  );
+};
+
+const RevisionsDialog: React.FC<{ open: boolean; characterId: string; onClose: () => void }> = ({
+  open,
+  characterId,
+  onClose,
+}) => {
+  const updateCharacter = useCharacterStore((s) => s.updateCharacter);
+  const [items, setItems] = useState<CharacterRevisionSummaryDto[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyRev, setBusyRev] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setItems(null);
+    setError(null);
+    api.characters
+      .revisions(characterId)
+      .then((list) => {
+        if (!cancelled) setItems(list);
+      })
+      .catch(() => {
+        if (!cancelled) setError('Не удалось загрузить снимки с сервера.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, characterId]);
+
+  const restore = async (rev: number) => {
+    setBusyRev(rev);
+    try {
+      const full = await api.characters.revision(characterId, rev);
+      const snapshot = migrateCharacter(full.data);
+      await updateCharacter(
+        () => ({ ...snapshot, id: characterId }),
+        { log: { message: `Восстановлен снимок #${rev}`, type: 'other' } },
+      );
+      toast.success(`Лист откачен к снимку #${rev}`);
+      onClose();
+    } catch {
+      toast.error('Не удалось восстановить снимок');
+    } finally {
+      setBusyRev(null);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      width="md"
+      eyebrow="Точки восстановления"
+      title="Снимки персонажа"
+      footer={
+        <Button variant="primary" onClick={onClose}>
+          Закрыть
+        </Button>
+      }
+    >
+      <p className="mb-3 text-xs text-ink-faint">
+        Сервер сохраняет снимки листа при изменениях (до 50 последних). Откат можно отменить обычной кнопкой «Отменить».
+      </p>
+      {error && <p className="py-4 text-sm text-danger">{error}</p>}
+      {!error && !items && <p className="animate-pulse py-4 text-sm text-ink-faint">Загружаем снимки…</p>}
+      {!error && items && items.length === 0 && (
+        <p className="py-4 text-sm text-ink-faint">Снимков пока нет — они появятся после синхронизации правок.</p>
+      )}
+      {!error && items && items.length > 0 && (
+        <ul className="max-h-[45vh] divide-y divide-line/40 overflow-y-auto pr-1">
+          {items.map((rev) => (
+            <li key={rev.revision} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <div>
+                <span className="font-medium text-ink">Версия #{rev.revision}</span>
+                <span className="ml-2 text-xs text-ink-muted">ур. {rev.level}</span>
+                <span className="ml-2 text-xs tabular-nums text-ink-faint">
+                  {new Date(rev.savedAt).toLocaleString(locale, {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+              <Button
+                size="row"
+                variant="secondary"
+                disabled={busyRev !== null}
+                onClick={() => void restore(rev.revision)}
+              >
+                {busyRev === rev.revision ? 'Откат…' : 'Восстановить'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   );
 };

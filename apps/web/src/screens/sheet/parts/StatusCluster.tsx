@@ -204,6 +204,17 @@ export const StatusCluster: React.FC<{ character: Character; className?: string 
   className,
 }) => {
   const dialogs = useSheetDialogs();
+  const updateCharacter = useCharacterStore((s) => s.updateCharacter);
+  const toggleInspiration = () =>
+    updateCharacter(
+      (doc) => ({ ...doc, heroicInspiration: !doc.heroicInspiration || undefined }),
+      {
+        log: {
+          message: character.heroicInspiration ? 'Потрачено героическое вдохновение' : 'Получено героическое вдохновение',
+          type: 'other',
+        },
+      },
+    );
   return (
     <div className={cx('ui-status', className)}>
       <Panel className="ui-status__panel space-y-2.5 px-4 py-3">
@@ -228,6 +239,22 @@ export const StatusCluster: React.FC<{ character: Character; className?: string 
             onClick={() => dialogs.open({ kind: 'sanity' })}
           />
         </div>
+        {character.build?.ruleset === 'dnd2024' && (
+          <button
+            type="button"
+            onClick={toggleInspiration}
+            title="Героическое вдохновение (D&D 2024): потратьте, чтобы перебросить любую кость проверки"
+            className={cx(
+              'flex w-full items-center justify-between rounded border px-2.5 py-1 text-xs transition',
+              character.heroicInspiration
+                ? 'border-frame-bright bg-frame/20 text-frame-bright'
+                : 'border-line/50 bg-inset/40 text-ink-faint hover:border-frame/60 hover:text-ink',
+            )}
+          >
+            <span>Героическое вдохновение</span>
+            <span className="font-semibold">{character.heroicInspiration ? 'Есть' : 'Нет'}</span>
+          </button>
+        )}
         <ConcentrationBadge character={character} />
         <ActiveFeaturesBadge character={character} />
         <DeathSaves character={character} />

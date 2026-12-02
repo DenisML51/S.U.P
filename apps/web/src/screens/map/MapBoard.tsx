@@ -5,6 +5,7 @@ import {
   cellSteps,
   decodeBitmask,
   isCellSet,
+  pathBlockedByWalls,
   pathFeet,
   straightPath,
   type Cell,
@@ -26,6 +27,7 @@ export interface GridSettings {
   thickness: number;
   visible: boolean;
   feetPerCell: number;
+  trackSpeed?: boolean;
 }
 
 export interface BoardToken extends Omit<MapTokenProps, 'cell' | 'viewer' | 'selected' | 'dragging' | 'carried' | 'onPointerDown'> {
@@ -264,6 +266,8 @@ export const MapBoard: React.FC<{
   /** Master-only fog walls, doors, lights and fog editing tools. */
   fog?: MapFogConfig;
   walls?: MapWall[];
+  /** Player-safe blocking wall/closed-door segments used only for movement path validation. */
+  blockingWalls?: MapWall[];
   lights?: MapLight[];
   exploredOverlay?: MapExploredOverlayDto | null;
   highlightedWallId?: string | null;
@@ -337,17 +341,18 @@ export const MapBoard: React.FC<{
   onCancelTriggerDraw,
   fog,
   walls = [],
+  blockingWalls = [],
   lights = [],
   exploredOverlay = null,
   highlightedWallId = null,
   fogTool = null,
   onWallComplete,
   onToggleDoor,
-  onRemoveWall: _onRemoveWall,
+  onRemoveWall,
   onPlaceLight,
   onMoveLight,
   onPlaceDarkness,
-  onRemoveLight: _onRemoveLight,
+  onRemoveLight,
   onBrushFog,
   onCancelFogTool,
   selectedMarkId = null,
@@ -369,18 +374,64 @@ export const MapBoard: React.FC<{
   className,
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 0.6 });
   const [zooming, setZooming] = useState(false);
   const zoomTimer = useRef<number | undefined>(undefined);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const maxZoom = Math.max(MAX_ZOOM_FLOOR, Math.min(MAX_ZOOM_CEIL, Math.ceil(280 / Math.max(16, grid.cell))));
   const [internalSelected, setInternalSelected] = useState<string[]>([]);
+  const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
+  const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [dropCell, setDropCell] = useState<Cell | null>(null);
   const [hoverWorld, setHoverWorld] = useState<{ x: number; y: number } | null>(null);
   const [caliperCell, setCaliperCell] = useState<Cell>({ x: 0, y: 0 });
   const [wallChain, setWallChain] = useState<{ x: number; y: number } | null>(null);
   const spaceHeldRef = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
+
+  const markZooming = useCallback(() => {
+    setZooming(true);
+    window.clearTimeout(zoomTimer.current);
+    zoomTimer.current = window.setTimeout(() => setZooming(false), 160);
+  }, []);
+
+  // Keep viewport dimensions tracked outside JSX render (avoids layout thrash on every frame).
+  useEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const sync = () => setViewportSize({ width: el.clientWidth, height: el.clientHeight });
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Delete selected solid wall or light with Delete / Backspace (never accidental silent right-click).
+  useEffect(() => {
+    if (viewer !== 'master' || (!selectedWallId && !selectedLightId)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace' && e.key !== 'Escape') return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.key === 'Escape') {
+        setSelectedWallId(null);
+        setSelectedLightId(null);
+        return;
+      }
+      e.preventDefault();
+      if (selectedWallId && onRemoveWall) {
+        onRemoveWall(selectedWallId);
+        setSelectedWallId(null);
+      } else if (selectedLightId && onRemoveLight) {
+        onRemoveLight(selectedLightId);
+        setSelectedLightId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewer, selectedWallId, selectedLightId, onRemoveWall, onRemoveLight]);
 
   // Clear wall polyline chain whenever wall tool is turned off.
   useEffect(() => {
@@ -496,6 +547,7 @@ export const MapBoard: React.FC<{
     (factor: number) => {
       const rect = viewport.current?.getBoundingClientRect();
       if (!rect) return;
+      markZooming();
       const sx = rect.width / 2;
       const sy = rect.height / 2 + focusOffsetY;
       setCamera((c) => {
@@ -508,12 +560,13 @@ export const MapBoard: React.FC<{
         );
       });
     },
-    [clampCamera, focusOffsetY, height, maxZoom, width],
+    [clampCamera, focusOffsetY, height, markZooming, maxZoom, width],
   );
 
   const zoomReset = useCallback(() => {
     const rect = viewport.current?.getBoundingClientRect();
     if (!rect) return;
+    markZooming();
     const sx = rect.width / 2;
     const sy = rect.height / 2 + focusOffsetY;
     setCamera((c) => {
@@ -523,7 +576,7 @@ export const MapBoard: React.FC<{
         rect,
       );
     });
-  }, [clampCamera, focusOffsetY, maxZoom]);
+  }, [clampCamera, focusOffsetY, markZooming, maxZoom]);
 
   useEffect(() => {
     if (!focus) return;
@@ -696,6 +749,23 @@ export const MapBoard: React.FC<{
   const snapWallPoint = (wx: number, wy: number, snap: boolean) => {
     const cx = Math.max(0, Math.min(width, wx));
     const cy = Math.max(0, Math.min(height, wy));
+    // First snap to any nearby existing wall/door vertex so rooms seal cleanly without light leaks.
+    const vertexThreshold = Math.max(10, 14 / Math.max(0.25, camera.zoom));
+    let bestPt: { x: number; y: number } | null = null;
+    let bestDist = vertexThreshold;
+    for (const w of walls) {
+      const d1 = Math.hypot(cx - w.x1, cy - w.y1);
+      if (d1 < bestDist) {
+        bestDist = d1;
+        bestPt = { x: w.x1, y: w.y1 };
+      }
+      const d2 = Math.hypot(cx - w.x2, cy - w.y2);
+      if (d2 < bestDist) {
+        bestDist = d2;
+        bestPt = { x: w.x2, y: w.y2 };
+      }
+    }
+    if (bestPt) return bestPt;
     if (!snap) return { x: Math.round(cx), y: Math.round(cy) };
     const step = grid.cell / 2;
     return {
@@ -1051,7 +1121,20 @@ export const MapBoard: React.FC<{
     const py = world.y - gesture.grabY;
     // The token's top left corner goes to the nearest node of the grid: the token lands where it is seen.
     const snapped = cellAt(px + grid.cell / 2, py + grid.cell / 2);
-    const under = document.elementsFromPoint(event.clientX, event.clientY).find((el) => (el as HTMLElement).dataset?.mapDrop) as HTMLElement | undefined;
+    // Only probe DOM drop targets when the pointer nears or leaves the board edge (avoids per-frame layout hit-tests).
+    const rect = viewport.current?.getBoundingClientRect();
+    const nearEdge =
+      !rect ||
+      event.clientX < rect.left + 8 ||
+      event.clientX > rect.right - 8 ||
+      event.clientY < rect.top + 8 ||
+      event.clientY > rect.bottom - 8;
+    const under =
+      nearEdge && viewer === 'master'
+        ? (document.elementsFromPoint(event.clientX, event.clientY).find((el) => (el as HTMLElement).dataset?.mapDrop) as
+            | HTMLElement
+            | undefined)
+        : undefined;
     const overMap = under?.dataset.mapDrop ?? null;
     if (overMap !== gesture.overMap) onDragOverMap?.(overMap);
     setGesture({ ...gesture, px, py, target: snapped, overMap, cx: event.clientX, cy: event.clientY });
@@ -1061,6 +1144,8 @@ export const MapBoard: React.FC<{
     if (!gesture) return;
     if (gesture.kind === 'pan' && !gesture.moved) {
       setSelectedList([]);
+      setSelectedWallId(null);
+      setSelectedLightId(null);
       if (onCellClick) {
         const world = toWorld(gesture.startX, gesture.startY);
         const cell = cellAt(world.x, world.y);
@@ -1168,7 +1253,11 @@ export const MapBoard: React.FC<{
   const moveAllowed = (g: Extract<Gesture, { kind: 'token' }>, token: BoardToken) => {
     if (g.target.x === g.from.x && g.target.y === g.from.y) return false;
     const left = speedLeft?.(token.id);
-    if (left !== undefined && cellSteps(g.from, g.target) * grid.feetPerCell > left) return false;
+    const walk = straightPath(g.from, g.target);
+    if (left !== undefined && pathFeet(walk, grid.feetPerCell) > left) return false;
+    if (viewer !== 'master' && blockingWalls.length > 0 && pathBlockedByWalls(walk, token.size, grid, blockingWalls)) {
+      return false;
+    }
     return canStand({ ...g.target, size: token.size }, viewer === 'master' ? [] : others(token.id), columns, rows);
   };
 
@@ -1457,14 +1546,20 @@ export const MapBoard: React.FC<{
                     <circle
                       cx={lx}
                       cy={ly}
-                      r={10}
+                      r={selectedLightId === light.id ? 12 : 10}
                       fill={light.color}
-                      stroke="#0b0d12"
-                      strokeWidth={2}
+                      stroke={selectedLightId === light.id ? '#ffffff' : '#0b0d12'}
+                      strokeWidth={selectedLightId === light.id ? 3 : 2}
                       style={{ pointerEvents: canDragLight ? 'auto' : 'none', cursor: canDragLight ? 'grab' : 'default' }}
-                      onPointerDown={onLightDown}
+                      onPointerDown={(e) => {
+                        if (e.button === 0 && !masterToolActive && !selectBox) {
+                          setSelectedLightId(light.id);
+                          setSelectedWallId(null);
+                        }
+                        onLightDown(e);
+                      }}
                     >
-                      <title>Источник света ({light.brightFeet}/{light.dimFeet} фт){canDragLight ? ' · перетащите для сдвига' : ''}</title>
+                      <title>Источник света ({light.brightFeet}/{light.dimFeet} фт){canDragLight ? ' · перетащите для сдвига · Del — удалить' : ''}</title>
                     </circle>
                   )}
                 </g>
@@ -1473,7 +1568,8 @@ export const MapBoard: React.FC<{
             {walls.map((w) => {
               const stroke = w.color ?? (w.kind === 'door' ? doorColor : wallColor);
               const isOpen = w.kind === 'door' && Boolean(w.open);
-              const isHighlighted = highlightedWallId === w.id;
+              const isHighlighted = highlightedWallId === w.id || selectedWallId === w.id;
+              const wallInteractive = !masterToolActive && !selectBox;
               return (
                 <g key={w.id}>
                   <line
@@ -1487,7 +1583,7 @@ export const MapBoard: React.FC<{
                     strokeDasharray={isOpen ? '8 8' : undefined}
                     strokeOpacity={isHighlighted ? 1 : isOpen ? 0.45 : 0.95}
                   />
-                  {/* Wider invisible hit-line so clicking doors is effortless. */}
+                  {/* Wider invisible hit-line so clicking doors or selecting walls for deletion is effortless. */}
                   <line
                     x1={w.x1}
                     y1={w.y1}
@@ -1497,14 +1593,19 @@ export const MapBoard: React.FC<{
                     strokeWidth={18}
                     strokeLinecap="round"
                     style={{
-                      pointerEvents: w.kind === 'door' && !masterToolActive && !selectBox ? 'stroke' : 'none',
-                      cursor: w.kind === 'door' && !masterToolActive && !selectBox ? 'pointer' : 'default',
+                      pointerEvents: wallInteractive ? 'stroke' : 'none',
+                      cursor: wallInteractive ? 'pointer' : 'default',
                     }}
                     onPointerDown={(e) => {
                       if (e.button === 1 || spaceHeldRef.current) return;
-                      if (e.button === 0 && w.kind === 'door' && onToggleDoor && !masterToolActive && !selectBox) {
+                      if (e.button === 0 && wallInteractive) {
                         e.stopPropagation();
-                        onToggleDoor(w.id);
+                        if (w.kind === 'door' && onToggleDoor) {
+                          onToggleDoor(w.id);
+                        } else {
+                          setSelectedWallId((prev) => (prev === w.id ? null : w.id));
+                          setSelectedLightId(null);
+                        }
                       }
                     }}
                   >
@@ -1513,7 +1614,7 @@ export const MapBoard: React.FC<{
                         ? isOpen
                           ? 'Открытая дверь · ЛКМ — закрыть'
                           : 'Закрытая дверь · ЛКМ — открыть'
-                        : 'Стена'}
+                        : 'Стена · ЛКМ — выбрать, Del — удалить'}
                     </title>
                   </line>
                 </g>
@@ -1964,10 +2065,43 @@ export const MapBoard: React.FC<{
           {dragged.group.length > 1 && <span className="ui-board__carry-count">×{dragged.group.length}</span>}
         </div>
       )}
+      {/* Floating delete chip for a selected solid wall or light source (master-only). */}
+      {viewer === 'master' && (selectedWallId || selectedLightId) && (
+        <div
+          className="absolute bottom-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded border border-frame-bright/70 bg-surface/95 px-3 py-1.5 text-xs text-ink shadow-lg"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span>{selectedWallId ? 'Выбрана стена' : 'Выбран источник света'}</span>
+          <button
+            type="button"
+            className="rounded bg-danger/85 px-2 py-0.5 font-medium text-white hover:bg-danger"
+            onClick={() => {
+              if (selectedWallId && onRemoveWall) {
+                onRemoveWall(selectedWallId);
+                setSelectedWallId(null);
+              } else if (selectedLightId && onRemoveLight) {
+                onRemoveLight(selectedLightId);
+                setSelectedLightId(null);
+              }
+            }}
+          >
+            Удалить (Del)
+          </button>
+          <button
+            type="button"
+            className="text-ink-faint hover:text-ink"
+            onClick={() => {
+              setSelectedWallId(null);
+              setSelectedLightId(null);
+            }}
+          >
+            Отмена
+          </button>
+        </div>
+      )}
       {/* Off-screen ping direction indicators so players notice pings outside their current viewport. */}
-      {(() => {
-        const rect = viewport.current?.getBoundingClientRect();
-        if (!rect || pings.length === 0) return null;
+      {viewportSize && pings.length > 0 && (() => {
+        const rect = viewportSize;
         const pad = 28;
         return pings.map((ping) => {
           const sx = camera.x + ping.x * camera.zoom;

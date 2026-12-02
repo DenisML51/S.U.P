@@ -54,7 +54,7 @@ export const toCharacterPreview = (character: Character): CharacterPreview => ({
   subclass: character.subclass,
   level: character.level,
   currentHP: character.currentHP,
-  maxHP: character.maxHP + character.maxHPBonus,
+  maxHP: Math.max(1, character.maxHP + character.maxHPBonus - (character.maxHPReduction ?? 0)),
   images: character.images,
   avatar: character.avatar,
   resistances: character.resistances,

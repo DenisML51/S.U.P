@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ErrorCode, type UserDto } from '@itd/schema';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { Database } from '../../db/client';
 import { refreshTokens, users, type UserRow } from '../../db/schema';
 import { AppError, unauthorized } from '../../lib/errors';
@@ -102,10 +102,26 @@ export class AuthService {
     if (!stored || stored.expiresAt.getTime() <= Date.now()) throw unauthorized('Сессия истекла, войдите снова');
 
     if (stored.revokedAt) {
-      const concurrentRotation =
+      const withinGrace =
         stored.revokedReason === 'rotated' && Date.now() - stored.revokedAt.getTime() < ROTATION_GRACE_MS;
+      let concurrentRotation = false;
+      if (withinGrace) {
+        // Ensure the family wasn't explicitly terminated by logout, reuse detection, or password change.
+        const [terminated] = await this.db
+          .select({ id: refreshTokens.id })
+          .from(refreshTokens)
+          .where(
+            and(
+              eq(refreshTokens.familyId, stored.familyId),
+              isNotNull(refreshTokens.revokedAt),
+              ne(refreshTokens.revokedReason, 'rotated'),
+            ),
+          )
+          .limit(1);
+        concurrentRotation = !terminated;
+      }
       if (!concurrentRotation) {
-        // A rotated-away token came back: assume it leaked and end every session descended from it.
+        // A rotated-away token came back (or family was terminated): revoke the entire family.
         await this.revokeFamily(stored.familyId, 'reuse');
         throw unauthorized('Сессия завершена, войдите снова');
       }
@@ -164,10 +180,19 @@ export class AuthService {
         .set({ passwordHash, updatedAt: new Date() })
         .where(eq(users.id, userId))
         .returning();
+      const graceCutoff = new Date(Date.now() - ROTATION_GRACE_MS);
       await tx
         .update(refreshTokens)
         .set({ revokedAt: new Date(), revokedReason: 'password_change' })
-        .where(and(eq(refreshTokens.userId, userId), isNull(refreshTokens.revokedAt)));
+        .where(
+          and(
+            eq(refreshTokens.userId, userId),
+            or(
+              isNull(refreshTokens.revokedAt),
+              and(eq(refreshTokens.revokedReason, 'rotated'), gt(refreshTokens.revokedAt, graceCutoff)),
+            ),
+          ),
+        );
       return row!;
     });
     return this.startSession(updated, randomUUID(), client);
@@ -186,10 +211,19 @@ export class AuthService {
         .where(eq(users.email, email))
         .returning();
       if (!row) throw new AppError(404, ErrorCode.notFound, `Пользователь ${email} не найден`);
+      const graceCutoff = new Date(Date.now() - ROTATION_GRACE_MS);
       await tx
         .update(refreshTokens)
         .set({ revokedAt: new Date(), revokedReason: 'password_change' })
-        .where(and(eq(refreshTokens.userId, row.id), isNull(refreshTokens.revokedAt)));
+        .where(
+          and(
+            eq(refreshTokens.userId, row.id),
+            or(
+              isNull(refreshTokens.revokedAt),
+              and(eq(refreshTokens.revokedReason, 'rotated'), gt(refreshTokens.revokedAt, graceCutoff)),
+            ),
+          ),
+        );
       return row;
     });
   }
@@ -221,9 +255,18 @@ export class AuthService {
   }
 
   private async revokeFamily(familyId: string, reason: 'logout' | 'reuse'): Promise<void> {
+    const graceCutoff = new Date(Date.now() - ROTATION_GRACE_MS);
     await this.db
       .update(refreshTokens)
       .set({ revokedAt: new Date(), revokedReason: reason })
-      .where(and(eq(refreshTokens.familyId, familyId), isNull(refreshTokens.revokedAt)));
+      .where(
+        and(
+          eq(refreshTokens.familyId, familyId),
+          or(
+            isNull(refreshTokens.revokedAt),
+            and(eq(refreshTokens.revokedReason, 'rotated'), gt(refreshTokens.revokedAt, graceCutoff)),
+          ),
+        ),
+      );
   }
 }

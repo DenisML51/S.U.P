@@ -34,7 +34,21 @@ export const Gate: React.FC<{ phase: GatePhase; onIntroDone: () => void }> = ({ 
 
   useEffect(() => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const timer = setTimeout(onIntroDone, still ? 300 : INTRO_MS);
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem('itd.gate.seen') === '1';
+    } catch {
+      seen = false;
+    }
+    const delay = still || seen ? 120 : INTRO_MS;
+    const timer = setTimeout(() => {
+      try {
+        sessionStorage.setItem('itd.gate.seen', '1');
+      } catch {
+        // ignore storage restrictions
+      }
+      onIntroDone();
+    }, delay);
     return () => clearTimeout(timer);
   }, [onIntroDone]);
 

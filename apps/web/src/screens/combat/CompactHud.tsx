@@ -1378,7 +1378,7 @@ const ActionCrossCluster: React.FC<{
     onHoverRange(feet && feet > 0 ? feet : null);
   }, [tip, onHoverRange]);
 
-  const useSlot = (slot: Slot) => {
+  const activateSlot = (slot: Slot) => {
     if (locked) return;
     if (slot.kind === 'attack') {
       const entry = character.attacks.find((a) => a.id === slot.id);
@@ -1523,7 +1523,7 @@ const ActionCrossCluster: React.FC<{
                 initial={{ opacity: 0, scale: 0.85 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.16 }}
-                onClick={() => useSlot(slot)}
+                onClick={() => activateSlot(slot)}
                 onContextMenu={openOrbPicker(idx)}
                 aria-label={slot.name}
                 className={cx(
@@ -1686,7 +1686,7 @@ const ActionCrossCluster: React.FC<{
                         <button
                           type="button"
                           disabled={locked}
-                          onClick={() => useSlot(slot)}
+                          onClick={() => activateSlot(slot)}
                           className="shrink-0 rounded border border-frame/55 bg-surface/80 px-2 py-1 text-[11px] text-frame-bright transition hover:border-frame-bright disabled:opacity-40"
                           title="Использовать сейчас"
                         >
@@ -1851,7 +1851,7 @@ const ActionCrossCluster: React.FC<{
                       <button
                         key={slot.key}
                         type="button"
-                        onClick={() => useSlot(slot)}
+                        onClick={() => activateSlot(slot)}
                         {...longPress(() => openCard(slot))}
                         aria-label={slot.name}
                         className={cx(

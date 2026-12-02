@@ -20,8 +20,10 @@ const fits = (rule: DamageRule, source: DamageSource, damageType: string | undef
       return !!source.attack;
     case 'spell':
       return source.kind === 'spell';
-    case 'healing':
-      return damageType === 'Лечение';
+    case 'healing': {
+      const t = damageType?.trim().toLowerCase();
+      return t === 'лечение' || t === 'healing';
+    }
   }
 };
 

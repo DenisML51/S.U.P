@@ -3,6 +3,7 @@ import type { InjuryLevel, LimbType } from '../content/combat';
 import { abilityModifier, attributeScore } from './abilities';
 import { keepConcentration } from './concentration';
 import { rollFormula, type RandomSource } from './dice';
+import { aggregateItemBonuses } from './magicItems';
 
 export const LIMB_IDS = ['head', 'torso', 'rightArm', 'leftArm', 'rightLeg', 'leftLeg'] as const;
 
@@ -142,8 +143,8 @@ export interface DamageOptions {
   type?: string;
 }
 
-/** Piercing, slashing and bludgeoning: what a resistance to "Физический" covers. */
-const PHYSICAL = ['колющий', 'рубящий', 'дробящий'];
+/** Piercing, slashing and bludgeoning (RU & EN): what a resistance to "Физический" / "Physical" covers. */
+const PHYSICAL = ['колющий', 'рубящий', 'дробящий', 'piercing', 'slashing', 'bludgeoning'];
 
 export type Defence = 'resistance' | 'vulnerability' | 'immunity';
 
@@ -152,7 +153,7 @@ export type Defence = 'resistance' | 'vulnerability' | 'immunity';
  * down), vulnerability doubles it; resistance and vulnerability to one type cancel out (2024).
  */
 export function damageAfterDefences(
-  character: Pick<Character, 'resistances'>,
+  character: Pick<Character, 'resistances'> & Partial<Pick<Character, 'inventory'>>,
   amount: number,
   type: string | undefined,
 ): { amount: number; defence?: Defence } {
@@ -160,9 +161,14 @@ export function damageAfterDefences(
   if (!kind) return { amount };
   const covers = (rule: string) => {
     const r = rule.trim().toLowerCase();
-    return r === kind || (r === 'физический' && PHYSICAL.includes(kind));
+    return r === kind || ((r === 'физический' || r === 'physical') && PHYSICAL.includes(kind));
   };
-  const levels = new Set(character.resistances.filter((r) => covers(r.type)).map((r) => r.level));
+  const itemResistances = aggregateItemBonuses(character.inventory).resistances.map((r) => ({
+    type: r,
+    level: 'resistance' as const,
+  }));
+  const all = [...character.resistances, ...itemResistances];
+  const levels = new Set(all.filter((r) => covers(r.type)).map((r) => r.level));
   if (levels.has('immunity')) return { amount: 0, defence: 'immunity' };
   const resists = levels.has('resistance');
   const vulnerable = levels.has('vulnerability');

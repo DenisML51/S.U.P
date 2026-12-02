@@ -43,7 +43,7 @@ export function parseDiceFormula(formula: string): ParsedFormula {
 
   const terms = formula
     .toLowerCase()
-    .split(/\s+и\s+/)
+    .split(/\s+(?:и|and)\s+/)
     .flatMap((part) => part.split(/(?=[+-])/));
 
   for (const raw of terms) {

@@ -19,6 +19,7 @@ import { MasterDiceDialog } from '../../party/MasterDiceDialog';
 /** Level-up is the build engine's own screen: it comes with the rules system, on demand. */
 const LevelUpDialog = lazy(() => import('../../progression/LevelUpDialog').then((m) => ({ default: m.LevelUpDialog })));
 const SheetChoicesDialog = lazy(() => import('../../progression/SheetChoicesDialog').then((m) => ({ default: m.SheetChoicesDialog })));
+const ItemCatalogDialog = lazy(() => import('../../progression/ItemCatalogDialog').then((m) => ({ default: m.ItemCatalogDialog })));
 
 /** The card of one entry, by its kind: shown as a dialog or, inside a pane scope, as the pane. */
 export const EntryCard: React.FC<{ kind: EntryKind; open: boolean; id?: string; edit?: boolean; onClose: () => void }> = ({
@@ -46,7 +47,7 @@ export const EntryCard: React.FC<{ kind: EntryKind; open: boolean; id?: string; 
  * animation; every opening gets a fresh instance, so a reopened card starts in its initial state.
  */
 export const SheetDialogHost: React.FC = () => {
-  const { dialog, close } = useSheetDialogs();
+  const { dialog, open: openDialog, close } = useSheetDialogs();
   const [shown, setShown] = useState<{ dialog: SheetDialog; serial: number } | null>(null);
   if (dialog && dialog !== shown?.dialog) setShown({ dialog, serial: (shown?.serial ?? 0) + 1 });
   if (!shown) return null;
@@ -94,6 +95,12 @@ export const SheetDialogHost: React.FC = () => {
       );
     case 'rest':
       return <RestDialog key={key} open={open} onClose={close} />;
+    case 'itemCatalog':
+      return (
+        <Suspense key={key} fallback={null}>
+          <ItemCatalogDialog key={key} open={open} onClose={close} onOwn={() => openDialog({ kind: 'item' })} />
+        </Suspense>
+      );
     case 'dice':
       return <HeroDiceDialog key={key} open={open} onClose={close} />;
     default:

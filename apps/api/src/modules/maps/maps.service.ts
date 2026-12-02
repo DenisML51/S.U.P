@@ -40,6 +40,7 @@ import {
   type MapTokenNpcView,
   type MapTriggerDto,
   type MapVisionDto,
+  type MapWall,
   type MoveTokenRequestSchema,
   type PartyMapDto,
   type PingMapRequestSchema,
@@ -54,7 +55,7 @@ import {
   type UpdateTriggerRequestSchema,
   type WsServerMessage,
 } from '@itd/schema';
-import { and, asc, count, eq, inArray, max } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, max, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database, Transaction } from '../../db/client';
 import {
@@ -161,7 +162,12 @@ export function mapDto(
   tokens: MapTokenDto[] = [],
   marks: MapMarkDto[] = [],
   triggers: MapTriggerDto[] = [],
-  options: { isMaster?: boolean; vision?: MapVisionDto; exploredOverlay?: MapExploredOverlayDto } = {},
+  options: {
+    isMaster?: boolean;
+    vision?: MapVisionDto;
+    exploredOverlay?: MapExploredOverlayDto;
+    blockingWalls?: MapWall[];
+  } = {},
 ): PartyMapDto {
   const isMaster = options.isMaster ?? true;
   return {
@@ -171,7 +177,7 @@ export function mapDto(
     imageAssetId: row.imageAssetId,
     width: row.width,
     height: row.height,
-    grid: row.grid,
+    grid: { ...DEFAULT_MAP_GRID, ...row.grid },
     entry: row.entry ?? null,
     position: row.position,
     tokens,
@@ -179,12 +185,48 @@ export function mapDto(
     triggers: isMaster ? triggers : [],
     fog: { ...DEFAULT_MAP_FOG, ...(row.fog ?? {}) },
     walls: isMaster ? (row.walls ?? []) : [],
+    ...(!isMaster && options.blockingWalls && options.blockingWalls.length > 0
+      ? { blockingWalls: options.blockingWalls }
+      : {}),
     lights: isMaster ? (row.lights ?? []) : [],
     ...(options.vision ? { vision: options.vision } : {}),
     ...(isMaster && options.exploredOverlay ? { exploredOverlay: options.exploredOverlay } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/**
+ * Returns blocking wall/closed-door segments safe to share with a player for client-side movement
+ * preview: when fog is enabled, only segments touching or adjacent to known (visible/explored) cells.
+ */
+function playerBlockingWalls(
+  walls: readonly MapWall[] | null | undefined,
+  grid: MapGrid,
+  columns: number,
+  rows: number,
+  knownMask: Uint8Array | null,
+): MapWall[] {
+  const solid = (walls ?? []).filter((w) => w.kind === 'wall' || !w.open);
+  if (solid.length === 0 || !knownMask) return solid;
+  const pointNearKnown = (px: number, py: number): boolean => {
+    const cx = Math.floor((px - grid.offsetX) / grid.cell);
+    const cy = Math.floor((py - grid.offsetY) / grid.cell);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx >= 0 && ny >= 0 && nx < columns && ny < rows && isCellSet(knownMask, nx, ny, columns)) return true;
+      }
+    }
+    return false;
+  };
+  return solid.filter(
+    (w) =>
+      pointNearKnown(w.x1, w.y1) ||
+      pointNearKnown(w.x2, w.y2) ||
+      pointNearKnown((w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2),
+  );
 }
 
 function footprintVisible(x: number, y: number, size: number, mask: Uint8Array, columns: number, rows: number): boolean {
@@ -567,13 +609,14 @@ export class MapsService {
       const mapMarksRaw = markRows.filter((m) => !m.hidden && m.mapId === row.id);
 
       if (!row.fog?.enabled) {
+        const { columns, rows: mapRowsCount } = mapCells(row, row.grid);
         result.push(
           mapDto(
             row,
             mapTokensRaw.map((t) => tokenDto(t, t.npcId ? npcViewById.get(t.npcId) : undefined)),
             mapMarksRaw.map(markDto),
             [],
-            { isMaster: false },
+            { isMaster: false, blockingWalls: playerBlockingWalls(row.walls, row.grid, columns, mapRowsCount, null) },
           ),
         );
         continue;
@@ -659,6 +702,7 @@ export class MapsService {
       result.push(
         mapDto(row, filteredTokens, filteredMarks, [], {
           isMaster: false,
+          blockingWalls: playerBlockingWalls(row.walls, row.grid, columns, mapRowsCount, knownArea),
           vision: {
             visible: encodeBitmask(combinedVisible),
             explored: encodeBitmask(combinedExplored),
@@ -719,6 +763,9 @@ export class MapsService {
         const size = input.imageAssetId ? await mapPicture(tx, userId, input.imageAssetId) : row;
         const grid = input.grid ?? row.grid;
         if (input.grid || input.imageAssetId) assertGridFits(size, grid);
+        const prevDims = mapCells(row, row.grid);
+        const nextDims = mapCells(size, grid);
+        const gridResized = prevDims.columns !== nextDims.columns || prevDims.rows !== nextDims.rows;
         const entry = entryWithin(input.entry !== undefined ? input.entry : (row.entry ?? null), size, grid);
         const [updated] = await tx
           .update(partyMaps)
@@ -731,12 +778,16 @@ export class MapsService {
             grid,
             entry,
             fog: input.fog,
+            ...(gridResized ? { fogExplored: null } : {}),
             walls: input.walls,
             lights: input.lights,
             updatedAt: new Date(),
           })
           .where(where)
           .returning();
+        if (gridResized) {
+          await tx.delete(mapExplored).where(eq(mapExplored.mapId, mapId));
+        }
 
         const [existingTokens, existingMarks, existingTriggers] = await Promise.all([
           tx.select().from(mapTokens).where(eq(mapTokens.mapId, mapId)).orderBy(asc(mapTokens.createdAt)),
@@ -799,7 +850,8 @@ export class MapsService {
             entry: source.entry,
             fog: source.fog,
             walls: source.walls,
-            lights: source.lights,
+            // Detach lights from original map tokens so duplicated maps never hold stale tokenId references.
+            lights: (source.lights ?? []).map((l) => (l.tokenId ? { ...l, tokenId: null } : l)),
             position: source.position + 1,
           })
           .returning();
@@ -1056,7 +1108,7 @@ export class MapsService {
    * their own visible hero, onto free cells, and during a fight only on their own turn.
    */
   async moveToken(userId: string, partyId: string, tokenId: string, input: MoveToken): Promise<MapTokenDto> {
-    const { dto, audience, allMembers, path, combatUpdated, mapsChanged, transferred, triggerEvents } = await this.access.change(
+    const { dto, audience, allMembers, mapsAudience, path, combatUpdated, mapsChanged, transferred, triggerEvents } = await this.access.change(
       userId,
       partyId,
       'member',
@@ -1105,20 +1157,20 @@ export class MapsService {
               ? fogCfg.dimRadiusFeet
               : fogCfg.brightRadiusFeet;
 
-        // Preload darkvision for players on this map when fog is enabled (needed for collision & broadcast filtering).
+        // Preload darkvision for players on this map using the (user_id, id) composite PK index.
         const darkvisionByHero = new Map<string, number>();
         if (fogCfg.enabled) {
           const heroTokensOnMap = siblings.filter((s) => s.kind === 'hero' && s.heroId && !s.hidden && !hiddenHeroes.has(s.heroId));
-          const charIds = heroTokensOnMap
-            .map((t) => heroById.get(t.heroId!)?.characterId)
-            .filter((id): id is string => Boolean(id));
-          if (charIds.length > 0) {
+          const heroPairs = heroTokensOnMap
+            .map((t) => heroById.get(t.heroId!))
+            .filter((h): h is NonNullable<typeof h> => Boolean(h));
+          if (heroPairs.length > 0) {
             const charRows = await tx
               .select({ id: characters.id, userId: characters.userId, data: characters.data })
               .from(characters)
-              .where(inArray(characters.id, charIds));
+              .where(or(...heroPairs.map((h) => and(eq(characters.userId, h.userId), eq(characters.id, h.characterId)))));
             const charByKey = new Map(charRows.map((c) => [`${c.userId}:${c.id}`, c.data]));
-            for (const h of heroes) {
+            for (const h of heroPairs) {
               const raw = charByKey.get(`${h.userId}:${h.characterId}`);
               if (raw) darkvisionByHero.set(h.id, heroDarkvisionFeet(migrateCharacter(raw)));
             }
@@ -1146,24 +1198,26 @@ export class MapsService {
               if (combat.phase !== 'active' || combat.currentCombatantId !== myCombatant.id) {
                 throw forbidden('В бою можно двигаться только в свой ход');
               }
-              const stepFeet = pathFeet(walk, map.grid.feetPerCell);
-              if (stepFeet > 0) {
-                const [sheetRow] = await tx
-                  .select({ data: characters.data })
-                  .from(characters)
-                  .where(and(eq(characters.userId, heroRow.userId), eq(characters.id, heroRow.characterId)));
-                const baseFeet = sheetRow ? turnSpeedFeet(migrateCharacter(sheetRow.data), map.grid) : 30;
-                const maxFeet = myCombatant.dashed ? baseFeet * 2 : baseFeet;
-                if (myCombatant.moved + stepFeet > maxFeet) {
-                  throw conflictError(
-                    `Недостаточно скорости в этом ходу (осталось ${Math.max(0, maxFeet - myCombatant.moved)} фт)`,
-                  );
+              if (map.grid.trackSpeed !== false) {
+                const stepFeet = pathFeet(walk, map.grid.feetPerCell);
+                if (stepFeet > 0) {
+                  const [sheetRow] = await tx
+                    .select({ data: characters.data })
+                    .from(characters)
+                    .where(and(eq(characters.userId, heroRow.userId), eq(characters.id, heroRow.characterId)));
+                  const baseFeet = sheetRow ? turnSpeedFeet(migrateCharacter(sheetRow.data), map.grid) : 30;
+                  const maxFeet = myCombatant.dashed ? baseFeet * 2 : baseFeet;
+                  if (myCombatant.moved + stepFeet > maxFeet) {
+                    throw conflictError(
+                      `Недостаточно скорости в этом ходу (осталось ${Math.max(0, maxFeet - myCombatant.moved)} фт)`,
+                    );
+                  }
+                  await tx
+                    .update(partyCombatants)
+                    .set({ moved: myCombatant.moved + stepFeet })
+                    .where(eq(partyCombatants.id, myCombatant.id));
+                  combatUpdated = true;
                 }
-                await tx
-                  .update(partyCombatants)
-                  .set({ moved: myCombatant.moved + stepFeet })
-                  .where(eq(partyCombatants.id, myCombatant.id));
-                combatUpdated = true;
               }
             }
           }
@@ -1220,7 +1274,9 @@ export class MapsService {
           .returning();
 
         const triggerEvents: { audience: string[]; event: WsServerMessage }[] = [];
-        let mapsChanged = Boolean(fogCfg.enabled);
+        const hasAttachedLight = (map.lights ?? []).some((l) => l.tokenId === token.id);
+        let mapsChanged = Boolean(fogCfg.enabled) && (!isSecret || hasAttachedLight);
+        const broadcastAllForMaps = hasAttachedLight;
         let transferred = false;
 
         // Triggers fire ONLY when a player walks their own hero into a trigger region (never on master moves or 0-step).
@@ -1481,6 +1537,7 @@ export class MapsService {
           dto: tokenDto(updated!, npcView, playerVision),
           audience: notify,
           allMembers: members.map((m) => m.userId),
+          mapsAudience: broadcastAllForMaps ? members.map((m) => m.userId) : notify,
           path: walk,
           combatUpdated,
           mapsChanged,
@@ -1503,8 +1560,8 @@ export class MapsService {
         y: dto.y,
         path,
       });
-      if (mapsChanged) {
-        this.access.publish(allMembers, { type: 'party.maps', partyId });
+      if (mapsChanged && mapsAudience.length > 0) {
+        this.access.publish(mapsAudience, { type: 'party.maps', partyId });
       }
     }
     if (combatUpdated) this.access.announce(partyId, allMembers);

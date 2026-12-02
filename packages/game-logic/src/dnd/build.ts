@@ -4,6 +4,12 @@ import { spellColor } from '../content/combat';
 import { abilityModifier } from '../rules/abilities';
 import { rescaleLimbs } from '../rules/health';
 import { weaponAttack, weaponAttackId, weaponThrowId } from '../rules/inventory';
+import {
+  aggregateItemBonuses,
+  weaponMagicAttackBonus,
+  weaponMagicDamageBonus,
+  weaponMagicExtraDamage,
+} from '../rules/magicItems';
 import { averageHitPoints, hitDiceId } from '../rules/rest';
 import { TOTAL_PREPARED } from '../rules/spells';
 import { DND } from './content';
@@ -816,6 +822,16 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
     }
   }
 
+  // Active magic items (Belt of Giant Strength, Amulet of Health, Wand of the War Mage…) boost effective scores & casting.
+  const itemBonuses = aggregateItemBonuses(character.inventory);
+  const effectiveScores: Record<string, number> = { ...scores };
+  for (const [attr, bonus] of Object.entries(itemBonuses.abilities)) {
+    effectiveScores[attr] = (effectiveScores[attr] ?? 10) + bonus;
+  }
+  for (const [attr, floor] of Object.entries(itemBonuses.abilityFloors)) {
+    if (floor > (effectiveScores[attr] ?? 10)) effectiveScores[attr] = floor;
+  }
+
   // Abilities, saves, skills.
   const savingThrowProficiencies = [...new Set([...character.savingThrowProficiencies, ...ofType('save').map((e) => e.attribute)])];
   const skillGrants = new Set(ofType('skill').map((e) => e.skill as string));
@@ -842,7 +858,7 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
   const unarmored = ofType('unarmoredDefense').map((e) => ({ attribute: e.attribute, noShield: e.noShield || undefined }));
 
   // Hit points: keep the damage already taken.
-  const maxHP = buildMaxHP(build, collected, scores, level);
+  const maxHP = buildMaxHP(build, collected, effectiveScores, level);
   const damage = character.build ? Math.max(0, character.maxHP - character.currentHP) : 0;
   const currentHP = Math.max(0, maxHP - damage);
 
@@ -1045,9 +1061,9 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
   const casters = castersOf(build)
     .filter((entry) => classLevelAt(entry, level) > 0)
     .map((entry) => {
-      const casterCtx = contextFor(level, scores, build, entry);
+      const casterCtx = contextFor(level, effectiveScores, build, entry);
       const ability = castingAbilityOf(entry.casting, build, entry.def);
-      const modifier = abilityModifier(scores[ability] ?? 10);
+      const modifier = abilityModifier(effectiveScores[ability] ?? 10);
       const dcBonus = collected.effects.reduce(
         (sum, { effect, owner }) => (effect.type === 'spellSaveDC' && (!owner.classId || owner.classId === entry.def.id) ? sum + effect.amount : sum),
         0,
@@ -1056,8 +1072,8 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
         id: entry.def.id,
         name: entry.def.name,
         ability,
-        saveDC: 8 + proficiency + modifier + dcBonus,
-        attackBonus: proficiency + modifier,
+        saveDC: 8 + proficiency + modifier + dcBonus + itemBonuses.spellDC,
+        attackBonus: proficiency + modifier + itemBonuses.spellAttack,
         prepared: entry.casting.mode === 'prepared' || entry.casting.mode === 'spellbook' ? resolveAmount(entry.casting.prepared, casterCtx) : undefined,
       };
       return { ...entry, classLevel: casterCtx.classLevel, sheet };
@@ -1205,9 +1221,9 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
     casters: casters.length > 0 ? casters.map((c) => c.sheet) : undefined,
     attacks: [
       ...(form ? beastAttacks(form, character.attacks) : []),
-      ...grantedAttacks(collected, character.attacks, scores, proficiency),
-      ...withThrows(character.attacks.filter((a) => !a.grant), character.inventory).map((attack) =>
-        weaponAttackFor(attack, character.inventory, scores, proficiency, effects, ctx),
+      ...grantedAttacks(collected, character.attacks, effectiveScores, proficiency),
+      ...withThrows(character.attacks.filter((a) => !a.grant), character.inventory, collected.masteries).map((attack) =>
+        weaponAttackFor(attack, character.inventory, effectiveScores, proficiency, effects, ctx, collected.masteries),
       ),
     ],
     build,
@@ -1327,8 +1343,8 @@ const isThrown = (weapon: WeaponDef) => hasProperty(weapon, 'Метательн�
  * A melee weapon of the tables that can be thrown gets its throw beside its own attack (sheets
  * equipped before throws existed get it here).
  */
-function withThrows(attacks: Attack[], inventory: InventoryItem[]): Attack[] {
-  // Two Light melee weapons in hand: each gives an extra attack with the other hand (a Bonus Action).
+function withThrows(attacks: Attack[], inventory: InventoryItem[], masteries: readonly string[] = []): Attack[] {
+  // Two Light melee weapons in hand: each gives an extra attack with the other hand (a Bonus Action, or Free with Nick mastery).
   const light = equippedTableWeapons(inventory).filter(({ weapon }) => weapon.kind === 'melee' && hasProperty(weapon, 'Лёгкое'));
   const offHand = light.length >= 2 ? new Set(light.map(({ item }) => item.id)) : new Set<string>();
   const kept = attacks.filter((a) => !a.id.endsWith(OFF_HAND) || offHand.has(a.weaponId ?? ''));
@@ -1339,8 +1355,10 @@ function withThrows(attacks: Attack[], inventory: InventoryItem[]): Attack[] {
     const extra: Attack[] = [];
     if (weapon.kind === 'melee' && isThrown(weapon) && !kept.some((a) => a.id === weaponThrowId(item.id)))
       extra.push(weaponAttack({ ...item, thrown: true }, undefined, { throw: true }));
-    if (offHand.has(item.id) && !kept.some((a) => a.id === attack.id + OFF_HAND))
-      extra.push({ ...weaponAttack(item), id: attack.id + OFF_HAND, name: `${item.name}: второй рукой`, actionType: 'bonus' });
+    if (offHand.has(item.id) && !kept.some((a) => a.id === attack.id + OFF_HAND)) {
+      const nick = weapon.mastery === 'nick' && masteries.includes(weapon.id);
+      extra.push({ ...weaponAttack(item), id: attack.id + OFF_HAND, name: `${item.name}: второй рукой`, actionType: nick ? 'passive' : 'bonus' });
+    }
     return [attack, ...extra];
   });
 }
@@ -1371,11 +1389,37 @@ function weaponAttackFor(
   proficiency: number,
   effects: Effect[] = [],
   ctx?: BuildContext,
+  masteries: readonly string[] = [],
 ): Character['attacks'][number] {
   const item = inventory.find((i) => i.id === attack.weaponId);
-  const weapon = item && DND.weapons.find((w) => w.id === item.ref);
-  if (!weapon) return attack;
+  if (!item) return attack;
+  const weapon = DND.weapons.find((w) => w.id === item.ref);
   const modifierOf = (attribute: string) => abilityModifier(scores[attribute] ?? 10);
+  const magicHit = weaponMagicAttackBonus(item);
+  const magicDmg = weaponMagicDamageBonus(item);
+  const magicExtra = weaponMagicExtraDamage(item);
+
+  // Custom weapon (no preset ref): still gets Rage/stance flat & extra dice + magic item +1/+2/+3 & extraDamage.
+  if (!weapon) {
+    const attribute = attack.attribute || (item.weaponClass === 'ranged' ? 'dexterity' : 'strength');
+    const modifier = modifierOf(attribute);
+    const isMelee = item.weaponClass !== 'ranged' && !attack.thrown;
+    const bonus = ctx ? damageBonusFor(attribute, effects, ctx, { melee: isMelee, weapon: true }) : { flat: 0, dice: [] };
+    const extraDice = [...(magicExtra ? [{ ...magicExtra, extra: true }] : []), ...bonus.dice];
+    const baseDie = item.damage || '1d6';
+    const damage = signed(baseDie, modifier + magicDmg + bonus.flat);
+    const baseParts = item.damageComponents?.length
+      ? item.damageComponents.map((p, idx) => (idx === 0 ? { ...p, damage: signed(p.damage, modifier + magicDmg + bonus.flat) } : p))
+      : [{ damage, type: item.damageType || attack.damageType }];
+    return {
+      ...attack,
+      hitBonus: proficiency + modifier + magicHit,
+      damage,
+      damageComponents: withBonusDice(baseParts, extraDice) ?? (item.damageComponents?.length ? baseParts : undefined),
+      attribute,
+    };
+  }
+
   const candidates: string[] = weapon.kind === 'ranged' ? ['dexterity'] : hasProperty(weapon, 'Фехтовальное') ? ['strength', 'dexterity'] : ['strength'];
   for (const effect of effects) {
     if (effect.type === 'weaponAbility' && matchesFilter(weapon, effect.weapons)) candidates.push(effect.ability);
@@ -1406,26 +1450,34 @@ function weaponAttackFor(
   const bonus = ctx
     ? damageBonusFor(attribute, effects, ctx, { heavy: hasProperty(weapon, 'Тяжёлое'), melee: weapon.kind === 'melee' && !spendsItself, weapon: true })
     : { flat: 0, dice: [] };
-  const extra = bonus.flat;
+  const extra = bonus.flat + magicDmg;
   const damageModifier = (offHand && !styles.has('twoWeapon') ? Math.min(0, modifier) : modifier + (dueling ? 2 : 0)) + extra;
   const damage = signed(dice, damageModifier);
   const heavy = weapon.kind === 'melee' && (hasProperty(weapon, 'Двуручное') || hasProperty(weapon, 'Универсальное'));
   const twoHanded = !offHand && !spendsItself ? versatileDie(weapon) : undefined;
+  const allBonusDice = [...(magicExtra ? [{ ...magicExtra, extra: true }] : []), ...bonus.dice];
+  const hasMastery = masteries.includes(weapon.id);
+  const masteryDef = hasMastery ? DND.masteries.find((m) => m.id === weapon.mastery) : undefined;
+  const primaryParts: DamageComponent[] = item.damageComponents?.length
+    ? [{ ...item.damageComponents[0]!, damage }, ...item.damageComponents.slice(1)]
+    : [{ damage, type: attack.damageType }];
   return {
     ...attack,
+    actionType: offHand ? (hasMastery && weapon.mastery === 'nick' ? 'passive' : 'bonus') : attack.actionType,
     usesAmmunition: weapon.kind === 'ranged' && !spendsItself,
     thrown: spendsItself || undefined,
     ranged: weapon.kind === 'ranged' || spendsItself || undefined,
-    hitBonus: (weaponProficient(weapon, effects) ? proficiency : 0) + modifier + hitBonus,
+    hitBonus: (weaponProficient(weapon, effects) ? proficiency : 0) + modifier + hitBonus + magicHit,
     damage,
     // Made from the item every time, so the dice of a feature that has ended do not stay behind.
     damageComponents:
-      withBonusDice(item.damageComponents?.length ? item.damageComponents : [{ damage, type: attack.damageType }], bonus.dice) ??
-      item.damageComponents,
+      withBonusDice(primaryParts, allBonusDice) ?? (primaryParts.length > 1 ? primaryParts : undefined),
     // Dueling's +2 is for one hand: held in two, the versatile die goes without it.
     damageTwoHanded: twoHanded ? signed(twoHanded, modifier + extra) : undefined,
     minDie: styles.has('greatWeapon') && heavy && !spendsItself ? 3 : undefined,
     attribute,
+    mastery: masteryDef?.name,
+    masteryDescription: masteryDef?.description,
   };
 }
 

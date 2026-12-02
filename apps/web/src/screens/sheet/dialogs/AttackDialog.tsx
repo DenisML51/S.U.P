@@ -207,9 +207,16 @@ export const AttackDialog: React.FC<{ open: boolean; id?: string; edit?: boolean
           entry.thrown && weapon?.quantity !== undefined && (['Осталось', `${itemQuantity(weapon)}`] as const),
           !!entry.damageTwoHanded && (['Двумя руками', entry.damageTwoHanded] as const),
           !!entry.minDie && (['Большое оружие', `на костях урона меньше ${entry.minDie} — ${entry.minDie}`] as const),
+          !!entry.mastery && (['Оружейное мастерство', entry.mastery] as const),
           weapon && (['Оружие', weapon.name] as const),
         ]}
       />
+      {entry.mastery && entry.masteryDescription && (
+        <div className="mt-3 rounded border border-frame/40 bg-inset/50 px-3 py-2 text-xs text-ink-muted">
+          <span className="font-semibold text-frame-bright">Мастерство · {entry.mastery}: </span>
+          {entry.masteryDescription}
+        </div>
+      )}
       {entry.description?.trim() && (
         <>
           <CardRule />

@@ -1,8 +1,9 @@
 import type { Attack, Character, InventoryItem } from '@itd/schema';
 import { DEFAULT_DAMAGE_TYPE } from '../content/combat';
-import { abilityModifier } from './abilities';
+import { attributeModifier } from './abilities';
 import { isShield } from './armor';
 import { removeById, upsertById } from './collections';
+import { weaponMagicAttackBonus, weaponMagicDamageBonus, weaponMagicExtraDamage } from './magicItems';
 
 const DEFAULT_WEAPON_DAMAGE = '1d6';
 
@@ -15,25 +16,39 @@ export const weaponThrowId = (itemId: string): string => `attack_weapon_${itemId
 const withModifier = (damage: string, modifier: number) =>
   modifier ? `${damage} ${modifier > 0 ? '+' : '−'} ${Math.abs(modifier)}` : damage;
 
-type Wielder = Pick<Character, 'attributes' | 'attributeBonuses' | 'proficiencyBonus'>;
+type Wielder = Pick<Character, 'attributes' | 'attributeBonuses' | 'proficiencyBonus'> & Partial<Pick<Character, 'inventory'>>;
 
 /**
  * The attack of a weapon as it is equipped: the hero's Strength (Dexterity for a ranged weapon) and
- * proficiency added to the hit, the ability to the damage. A preset hero's build recounts them for
- * the weapons of the tables (finesse, features); the player may tune them by hand.
+ * proficiency added to the hit, the ability to the damage, plus any active magical enchantment
+ * (+1/+2/+3, extra elemental dice). A preset hero's build recounts them for the weapons of the tables
+ * (finesse, features).
  */
 export function weaponAttack(item: InventoryItem, hero?: Wielder, { throw: throwing = false } = {}): Attack {
   const attribute = item.weaponClass === 'ranged' ? 'dexterity' : 'strength';
-  const modifier = hero ? abilityModifier((hero.attributes[attribute] ?? 10) + (hero.attributeBonuses[attribute] ?? 0)) : 0;
+  const modifier = hero ? attributeModifier(hero, attribute) : 0;
+  const magicHit = weaponMagicAttackBonus(item);
+  const magicDmg = weaponMagicDamageBonus(item);
+  const magicExtra = weaponMagicExtraDamage(item);
+  const baseDamage = withModifier(item.damage || DEFAULT_WEAPON_DAMAGE, modifier + magicDmg);
+  const baseType = item.damageType || DEFAULT_DAMAGE_TYPE;
+  const baseComponents = item.damageComponents?.length
+    ? item.damageComponents.map((part, idx) =>
+        idx === 0 ? { ...part, damage: withModifier(part.damage, modifier + magicDmg) } : part,
+      )
+    : undefined;
+  const damageComponents = magicExtra
+    ? [...(baseComponents ?? [{ damage: baseDamage, type: baseType }]), { ...magicExtra, extra: true }]
+    : baseComponents;
   // A bow spends arrows; a dart, or a thrown dagger, spends itself.
   const spendsItself = throwing || (item.weaponClass === 'ranged' && !!item.thrown);
   return {
     id: throwing ? weaponThrowId(item.id) : weaponAttackId(item.id),
     name: throwing ? `${item.name}: бросок` : item.name,
-    damage: withModifier(item.damage || DEFAULT_WEAPON_DAMAGE, modifier),
-    damageType: item.damageType || DEFAULT_DAMAGE_TYPE,
-    damageComponents: item.damageComponents,
-    hitBonus: hero ? modifier + hero.proficiencyBonus : 0,
+    damage: baseDamage,
+    damageType: baseType,
+    damageComponents,
+    hitBonus: (hero ? modifier + hero.proficiencyBonus : 0) + magicHit,
     actionType: 'action',
     weaponId: item.id,
     usesAmmunition: item.weaponClass === 'ranged' && !spendsItself,

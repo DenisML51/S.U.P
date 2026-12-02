@@ -108,8 +108,9 @@ export const PlayerMapBackdrop: React.FC<{
       : undefined;
   const baseFeet = turnSpeedFeet(character, map.grid);
   const maxFeet = heroCombatant?.dashed ? baseFeet * 2 : baseFeet;
+  const speedTracked = map.grid.trackSpeed !== false;
   const speedLeft =
-    viewer === 'player' && heroCombatant && party.combat?.currentCombatantId === heroCombatant.id
+    viewer === 'player' && speedTracked && heroCombatant && party.combat?.currentCombatantId === heroCombatant.id
       ? (tokenId: string) => (tokenId === heroTokenId ? Math.max(0, maxFeet - heroCombatant.moved) : undefined)
       : undefined;
 
@@ -151,6 +152,7 @@ export const PlayerMapBackdrop: React.FC<{
             tokens={tokens}
             marks={marks}
             pings={pings}
+            blockingWalls={map.blockingWalls}
             viewer={viewer}
             speedLeft={speedLeft}
             rangeRing={

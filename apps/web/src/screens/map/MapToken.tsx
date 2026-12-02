@@ -66,7 +66,7 @@ const RING = 2 * Math.PI * 48.5;
  * look — the frame, the light of the current turn, the plate with the name — is the setting's CSS
  * (`.ui-map-token` in `map.css`), so the same token wears each world.
  */
-export const MapToken: React.FC<MapTokenProps> = ({
+const MapTokenInner: React.FC<MapTokenProps> = ({
   name,
   image,
   icon,
@@ -182,3 +182,5 @@ export const MapToken: React.FC<MapTokenProps> = ({
     </div>
   );
 };
+
+export const MapToken = React.memo(MapTokenInner);

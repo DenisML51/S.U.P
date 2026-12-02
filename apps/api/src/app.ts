@@ -99,6 +99,7 @@ export async function buildApp(
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandler(app);
+  services.notifier.setErrorHandler((error) => app.log.error({ err: error }, 'change notification failed'));
 
   // The API answers with JSON and images only: nothing it sends may run or be framed. The page's own
   // policy is set by the web container's nginx.

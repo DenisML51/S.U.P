@@ -164,7 +164,8 @@ const CombatHud: React.FC<{
     (!partyFight!.mapId || partyFight!.mapId === activeMap!.id);
   const baseSpeedFeet = activeMap ? turnSpeedFeet(character, activeMap.grid) : character.speed;
   const maxTurnFeet = myCombatant?.dashed ? baseSpeedFeet * 2 : baseSpeedFeet;
-  const remainingFeet = isMyMapTurn && myCombatant ? Math.max(0, maxTurnFeet - myCombatant.moved) : null;
+  const speedTracked = activeMap ? activeMap.grid.trackSpeed !== false : true;
+  const remainingFeet = isMyMapTurn && speedTracked && myCombatant ? Math.max(0, maxTurnFeet - myCombatant.moved) : null;
   const inCombat = party ? partyFight !== null : combat.inCombat;
   useTurnLock(character.id);
 
@@ -191,7 +192,7 @@ const CombatHud: React.FC<{
 
   const dashed = Boolean(myCombatant?.dashed || (!party && soloDashed));
   const canDash = Boolean(
-    !dashed && (isMyMapTurn || (!party && combat.inCombat)),
+    !dashed && ((isMyMapTurn && speedTracked) || (!party && combat.inCombat)),
   );
   const performDash = () => {
     if (!canDash) return;

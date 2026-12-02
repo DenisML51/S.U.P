@@ -8,6 +8,7 @@ export * from './helpers';
 export * from './build';
 export * from './creation';
 export { DND, DND_CLASSES } from './content';
+export { DND_MAGIC_ITEMS, instantiateMagicItem, type MagicItemPreset } from './content/magicItems';
 export { DND_ICONS } from './content/icons';
 export { DND_2024 };
 

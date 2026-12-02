@@ -98,7 +98,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRoutesOptions> = async (app, 
 
     account.post(
       '/me/password',
-      { schema: { body: ChangePasswordRequestSchema }, config: strictLimit(5) },
+      { bodyLimit: CREDENTIAL_BODY_LIMIT, schema: { body: ChangePasswordRequestSchema }, config: strictLimit(5) },
       async (request, reply) => {
         const session = await auth.changePassword(request.userId, request.body, client(request));
         hub.disconnectUser(request.userId, 'Пароль изменён');

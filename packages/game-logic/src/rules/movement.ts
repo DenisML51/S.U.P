@@ -1,6 +1,7 @@
 import type { Character } from '@itd/schema';
 import { equippedArmor, isShield, wearsHeavyArmor } from './armor';
 import { exhaustionLevel } from './d20';
+import { aggregateItemBonuses } from './magicItems';
 
 type Mover = Pick<Character, 'speed' | 'exhaustion' | 'conditions' | 'inventory'> &
   Partial<Pick<Character, 'speedBonus' | 'movement' | 'darkvision'>>;
@@ -16,8 +17,8 @@ export interface SpeedPart {
 
 /**
  * Walking speed and its terms: the sheet's speed, the bonuses the gear allows now (Unarmored
- * Movement without armour or a shield, Fast Movement out of heavy armour), −5 feet a level of
- * exhaustion. Never below 0.
+ * Movement without armour or a shield, Fast Movement out of heavy armour), active magic items,
+ * −5 feet a level of exhaustion. Never below 0.
  */
 export function speedBreakdown(character: Mover): { parts: SpeedPart[]; total: number } {
   const bonus = character.speedBonus;
@@ -26,6 +27,8 @@ export function speedBreakdown(character: Mover): { parts: SpeedPart[]; total: n
   if (bonus?.noHeavyArmor && !wearsHeavyArmor(character)) {
     parts.push({ text: `без тяжёлых доспехов +${bonus.noHeavyArmor}`, value: bonus.noHeavyArmor });
   }
+  const magicSpeed = aggregateItemBonuses(character.inventory).speed;
+  if (magicSpeed) parts.push({ text: `магия ${magicSpeed > 0 ? '+' : '−'}${Math.abs(magicSpeed)}`, value: magicSpeed });
   const tired = exhaustionLevel(character);
   if (tired > 0) parts.push({ text: `истощение −${5 * tired}`, value: -5 * tired });
   return { parts, total: Math.max(0, parts.reduce((sum, part) => sum + part.value, 0)) };
@@ -58,10 +61,11 @@ export function movementOf(character: Mover): { mode: MovementMode; feet: number
  */
 export function speedHint(character: Mover): string {
   const { parts } = speedBreakdown(character);
+  const darkvision = Math.max(character.darkvision ?? 0, aggregateItemBonuses(character.inventory).darkvision);
   const terms = [
     ...(parts.length > 1 ? parts.map((p) => p.text) : []),
     ...movementOf(character).map((m) => m.text),
-    ...(character.darkvision ? [`тёмное зрение ${character.darkvision}`] : []),
+    ...(darkvision ? [`тёмное зрение ${darkvision}`] : []),
   ];
   return terms.length > 0 ? `Скорость, фт: ${terms.join(' · ')}` : 'Скорость, фт';
 }

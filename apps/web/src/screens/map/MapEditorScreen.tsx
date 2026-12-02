@@ -31,8 +31,10 @@ import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
 import { ChatPanel } from '../party/ChatPanel';
 import { DiceLog } from '../party/DiceLog';
+import { LoreDialog } from '../party/LoreDialog';
 import { MassDamageDialog } from '../party/MassDamageDialog';
 import { MasterDiceDialog } from '../party/MasterDiceDialog';
+import { MasterNotesDialog } from '../party/MasterNotesDialog';
 import { NpcDialog } from '../party/NpcDialog';
 import { RollCallDialog } from '../party/RollCallDialog';
 import { StartCombatDialog } from '../party/StartCombatDialog';
@@ -153,6 +155,13 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [brushSize, setBrushSize] = useState(1);
   const [lightDraft, setLightDraft] = useState<LightDraft>({ brightFeet: 20, dimFeet: 20, color: '#f5d08a' });
   const [startCombatOpen, setStartCombatOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [loreOpen, setLoreOpen] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  // Keep latest walls/lights in refs so rapid clicks never clobber an in-flight async update.
+  const latestWallsRef = useRef(maps?.[0]?.walls ?? []);
+  const latestLightsRef = useRef(maps?.[0]?.lights ?? []);
   const [massDamageNpcs, setMassDamageNpcs] = useState<string[] | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
   const newFile = useRef<HTMLInputElement>(null);
@@ -163,6 +172,13 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   openRef.current = open;
   const combatRef = useRef(party.combat);
   combatRef.current = party.combat;
+
+  useEffect(() => {
+    latestWallsRef.current = open?.walls ?? [];
+  }, [open?.id, open?.walls]);
+  useEffect(() => {
+    latestLightsRef.current = open?.lights ?? [];
+  }, [open?.id, open?.lights]);
 
   // Track Shift for multi-placement of prop presets.
   useEffect(() => {
@@ -533,6 +549,27 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         )}
         {open && (
           <>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setLeftOpen((v) => !v)}
+              title={leftOpen ? 'Свернуть левую панель' : 'Показать левую панель'}
+            >
+              {leftOpen ? '◧' : '◨'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setNotesOpen(true)}
+              title="Заметки мастера (видны только вам)"
+            >
+              Заметки
+            </Button>
+            {party.lore && (
+              <Button size="sm" variant="ghost" onClick={() => setLoreOpen(true)} title="Летопись партии">
+                Летопись
+              </Button>
+            )}
             {party.sessionStartedAt && !party.combat && (
               <Button size="sm" variant="primary" onClick={() => setStartCombatOpen(true)}>
                 Начать бой
@@ -568,6 +605,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             >
               Показать титр
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setRightOpen((v) => !v)}
+              title={rightOpen ? 'Свернуть правую панель' : 'Показать правую панель'}
+            >
+              {rightOpen ? '◨' : '◧'}
+            </Button>
           </>
         )}
         <IconButton label="Настройки" onClick={onOpenSettings}>
@@ -595,6 +640,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         <EmptyMaps onAdd={() => newFile.current?.click()} />
       ) : (
         <div className="flex min-h-0 flex-1">
+          {leftOpen && (
           <div
             className={`flex shrink-0 flex-col border-r border-line/70 bg-surface/90 ${
               leftTab === 'chat' ? 'w-[18rem]' : 'w-[15.5rem]'
@@ -642,8 +688,17 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
               />
             ) : leftTab === 'combat' ? (
+              (() => {
+                const combatMap =
+                  (party.combat?.mapId ? maps.find((m) => m.id === party.combat!.mapId) : null) ?? open!;
+                return (
               <MapCombatSidebar
                 party={party}
+                trackSpeed={combatMap.grid.trackSpeed !== false}
+                onToggleTrackSpeed={(trackSpeed) => {
+                  useGridDraft.getState().setDraft(combatMap.id, null);
+                  void store.update(party.id, combatMap.id, { grid: { ...combatMap.grid, trackSpeed } });
+                }}
                 onStartCombat={() => setStartCombatOpen(true)}
                 onMassDamage={() => setMassDamageNpcs([])}
                 onFocusCombatant={(combatant) => {
@@ -662,10 +717,13 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   }
                 }}
               />
+                );
+              })()
             ) : (
               <MapTableSidebar party={party} userId={userId} />
             )}
           </div>
+          )}
           <MapCanvas
             key={open!.id}
             party={party}
@@ -746,24 +804,28 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onWallComplete={(wall) => {
               if (!open) return;
               const next = [
-                ...open.walls,
+                ...latestWallsRef.current,
                 { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, ...wall, open: wall.kind === 'door' ? false : undefined },
               ];
+              latestWallsRef.current = next;
               void store.update(party.id, open.id, { walls: next });
             }}
             onToggleDoor={(wallId) => {
               if (!open) return;
-              const next = open.walls.map((w) => (w.id === wallId ? { ...w, open: !w.open } : w));
+              const next = latestWallsRef.current.map((w) => (w.id === wallId ? { ...w, open: !w.open } : w));
+              latestWallsRef.current = next;
               void store.update(party.id, open.id, { walls: next });
             }}
             onRemoveWall={(wallId) => {
               if (!open) return;
-              void store.update(party.id, open.id, { walls: open.walls.filter((w) => w.id !== wallId) });
+              const next = latestWallsRef.current.filter((w) => w.id !== wallId);
+              latestWallsRef.current = next;
+              void store.update(party.id, open.id, { walls: next });
             }}
             onPlaceLight={(at) => {
               if (!open) return;
               const next = [
-                ...open.lights,
+                ...latestLightsRef.current,
                 {
                   id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                   kind: 'light' as const,
@@ -774,17 +836,19 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   color: lightDraft.color,
                 },
               ];
+              latestLightsRef.current = next;
               void store.update(party.id, open.id, { lights: next });
             }}
             onMoveLight={(lightId, to) => {
               if (!open) return;
-              const next = open.lights.map((l) => (l.id === lightId ? { ...l, x: to.x, y: to.y } : l));
+              const next = latestLightsRef.current.map((l) => (l.id === lightId ? { ...l, x: to.x, y: to.y } : l));
+              latestLightsRef.current = next;
               void store.update(party.id, open.id, { lights: next });
             }}
             onPlaceDarkness={(zone) => {
               if (!open) return;
               const next = [
-                ...open.lights,
+                ...latestLightsRef.current,
                 {
                   id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                   kind: 'darkness' as const,
@@ -795,11 +859,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   color: '#8a7be0',
                 },
               ];
+              latestLightsRef.current = next;
               void store.update(party.id, open.id, { lights: next });
             }}
             onRemoveLight={(lightId) => {
               if (!open) return;
-              void store.update(party.id, open.id, { lights: open.lights.filter((l) => l.id !== lightId) });
+              const next = latestLightsRef.current.filter((l) => l.id !== lightId);
+              latestLightsRef.current = next;
+              void store.update(party.id, open.id, { lights: next });
             }}
             onBrushFog={(cells, mode) => {
               if (!open) return;
@@ -861,6 +928,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             }}
             onLiveShapeChange={setLiveShape}
           />
+          {rightOpen && (
           <aside className="ui-scroll flex w-[21rem] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line/70 bg-surface/90 px-4 py-4">
             <Tabs
               label="Панель карты"
@@ -1097,6 +1165,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               />
             )}
           </aside>
+          )}
         </div>
       )}
 
@@ -1177,6 +1246,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
           onEnd={() => setTitle(null)}
         />
       )}
+      <MasterNotesDialog open={notesOpen} party={party} onClose={() => setNotesOpen(false)} />
+      <LoreDialog open={loreOpen} party={party} onClose={() => setLoreOpen(false)} />
     </SettingScope>
   );
 };
@@ -1597,14 +1668,21 @@ const MapSettings: React.FC<{
 
   const saveGrid = useCallback(
     (grid: MapGrid) => {
+      const current = useGridDraft.getState().drafts[map.id] ?? map.grid;
+      const toggledFlag =
+        grid.trackSpeed !== current.trackSpeed || grid.visible !== current.visible;
       setDraft(map.id, grid);
       window.clearTimeout(timer.current);
+      if (toggledFlag) {
+        void update(partyId, map.id, { grid }).finally(() => setDraft(map.id, null));
+        return;
+      }
       timer.current = window.setTimeout(async () => {
         await update(partyId, map.id, { grid });
         setDraft(map.id, null);
       }, SAVE_DELAY);
     },
-    [map.id, partyId, setDraft, update],
+    [map.grid, map.id, partyId, setDraft, update],
   );
   useEffect(
     () => () => {

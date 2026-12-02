@@ -112,11 +112,20 @@ export const HeroRoll: React.FC<{ partyId: string; heroId: string; className?: s
  */
 export const TableRollOverlay: React.FC = () => {
   const place = useNavStore((s) => s.place);
-  const partyId = place.screen === 'party' ? place.partyId : null;
+  const openHeroId = useCharacterStore((s) => s.character?.id ?? null);
+  const heroPartyId = usePartyStore((s) => {
+    if (!openHeroId) return null;
+    for (const party of Object.values(s.parties)) {
+      if (party.sessionStartedAt && party.heroes.some((h) => h.characterId === openHeroId)) return party.id;
+    }
+    return null;
+  });
+  const partyId =
+    place.screen === 'party' || place.screen === 'party-maps' ? place.partyId : heroPartyId;
   const roll = useTableRollStore((s) => (partyId ? s.centre[partyId] : undefined));
-  const heroOpen = useCharacterStore((s) => s.character !== null);
+  const heroOpen = openHeroId !== null;
   const fighting = usePartyStore((s) => (partyId ? !!s.parties[partyId]?.combat : false));
-  const shown = roll && (!heroOpen || fighting) ? roll : undefined;
+  const shown = roll && (!heroOpen || fighting || place.screen === 'party-maps') ? roll : undefined;
   return (
     <AnimatePresence>
       {shown && <Thrown key={shown.id} roll={shown} place="screen" className="fixed inset-0 z-[70]" />}

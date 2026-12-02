@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
-import { armorClassOf, carriedWeight, isStackable, itemQuantity } from '@itd/game-logic';
+import {
+  ITEM_RARITY_LABELS,
+  MAX_ATTUNEMENT_SLOTS,
+  armorClassOf,
+  attunedCount,
+  carriedWeight,
+  isStackable,
+  itemQuantity,
+} from '@itd/game-logic';
 import type { Character, InventoryItem, ItemType } from '@itd/schema';
 import { Ledger, LedgerBullet, LedgerRow, MetaLine, MetaValue } from '../../../ui/Ledger';
-import { IconButton, Tabs } from '../../../ui/primitives';
+import { Button, IconButton, Tabs } from '../../../ui/primitives';
 import { IconMinus, IconPlus } from '../../../ui/icons';
 import { plainText } from '../../../ui/text';
 import { SectionNotes } from '../parts/EditableText';
@@ -46,9 +54,17 @@ const describeItem = (item: InventoryItem) => {
   const damage = damageParts(item);
   return [
     itemKindLabel(item),
+    item.rarity && ITEM_RARITY_LABELS[item.rarity],
+    item.magicBonus ? <MetaValue>{item.magicBonus > 0 ? `+${item.magicBonus}` : `${item.magicBonus}`}</MetaValue> : false,
+    item.attuned ? 'настроен' : item.requiresAttunement ? 'требует настройки' : false,
+    item.charges && (
+      <>
+        заряды <MetaValue>{item.charges.current}/{item.charges.max}</MetaValue>
+      </>
+    ),
     item.type === 'armor' && item.baseAC !== undefined && (
       <>
-        КБ <MetaValue>{item.baseAC}</MetaValue>
+        КБ <MetaValue>{item.baseAC + (item.magicBonus ?? 0)}</MetaValue>
       </>
     ),
     damage.length > 0 && <MetaValue>{describeDamage(damage)}</MetaValue>,
@@ -69,6 +85,9 @@ export const EquipmentSection: React.FC<{ character: Character }> = ({ character
   const equipped = filter === 'equipped';
 
   const { toggleEquip, changeQuantity } = useInventory();
+  const attuned = attunedCount(character);
+  const hasAttunable = attuned > 0 || character.inventory.some((i) => i.requiresAttunement);
+  const isDnd = character.build?.ruleset === 'dnd2024';
 
   return (
     <div className="flex h-full gap-8">
@@ -88,13 +107,23 @@ export const EquipmentSection: React.FC<{ character: Character }> = ({ character
           title={equipped ? 'Снаряжено' : 'Снаряжение и вещи'}
           className="min-h-0"
           aside={
-            equipped ? (
-              <span className="tabular-nums" title="Класс брони по надетому снаряжению">
-                КБ {armorClassOf(character)}
-              </span>
-            ) : (
-              <span className="tabular-nums">вес {carriedWeight(character)} фнт</span>
-            )
+            <span className="flex items-center gap-3 tabular-nums">
+              {hasAttunable && (
+                <span title="Настроенные магические предметы (максимум 3)">
+                  настройка {attuned}/{MAX_ATTUNEMENT_SLOTS}
+                </span>
+              )}
+              {equipped ? (
+                <span title="Класс брони по надетому снаряжению">КБ {armorClassOf(character)}</span>
+              ) : (
+                <span>вес {carriedWeight(character)} фнт</span>
+              )}
+              {isDnd && (
+                <Button size="row" variant="ghost" onClick={() => dialogs.open({ kind: 'itemCatalog' })}>
+                  Каталог
+                </Button>
+              )}
+            </span>
           }
           addLabel="Добавить предмет"
           onAdd={() => dialogs.open({ kind: 'item' })}

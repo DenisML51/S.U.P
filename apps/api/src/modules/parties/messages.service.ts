@@ -33,7 +33,7 @@ export class MessagesService {
       eq(partyMessages.authorId, userId),
     );
     const older = before
-      ? sql`(${partyMessages.createdAt}, ${partyMessages.id}) < (select m.created_at, m.id from ${partyMessages} m where m.id = ${before})`
+      ? sql`(${partyMessages.createdAt}, ${partyMessages.id}) < (select m.created_at, m.id from ${partyMessages} m where m.id = ${before} and m.party_id = ${partyId})`
       : undefined;
     const rows = await this.select()
       .where(and(eq(partyMessages.partyId, partyId), readable, older))

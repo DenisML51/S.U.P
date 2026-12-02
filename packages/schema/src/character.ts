@@ -150,6 +150,35 @@ export const LimbArmorSchema = passthroughObject({
   leftLeg: numberOr(0),
 });
 
+export const ItemRaritySchema = z.enum(['common', 'uncommon', 'rare', 'veryRare', 'legendary', 'artifact']);
+export const ItemRechargeSchema = z.enum(['dawn', 'long', 'short', 'manual']);
+
+/** Charges a magic item holds (Wand of Fireballs: 7/7, regains 1d6+1 at dawn). */
+export const ItemChargesSchema = passthroughObject({
+  current: numberOr(0),
+  max: numberOr(0),
+  recharge: text(ItemRechargeSchema.optional()),
+  rechargeDice: optionalShortText,
+});
+
+/** Structured mechanical bonuses an active (equipped & attuned if required) magic item grants. */
+export const ItemBonusesSchema = passthroughObject({
+  attack: optionalNumber,
+  damage: optionalNumber,
+  extraDamage: text(DamageComponentSchema.optional()),
+  ac: optionalNumber,
+  saves: optionalNumber,
+  checks: optionalNumber,
+  spellAttack: optionalNumber,
+  spellDC: optionalNumber,
+  speed: optionalNumber,
+  initiative: optionalNumber,
+  darkvision: optionalNumber,
+  resistances: optionalList(shortString),
+  abilities: text(z.record(z.string().max(32), num).optional()),
+  abilityFloors: text(z.record(z.string().max(32), num).optional()),
+});
+
 export const InventoryItemSchema = passthroughObject({
   id: nestedId,
   name: shortText,
@@ -161,6 +190,8 @@ export const InventoryItemSchema = passthroughObject({
   quantity: optionalNumber,
   itemClass: optionalShortText,
 
+  /** Explicit shield flag (so shields with custom/localized names never rely on name matching). */
+  shield: optionalFlag,
   baseAC: optionalNumber,
   dexModifier: optionalFlag,
   /** `null` means "no cap on the Dexterity bonus", which is distinct from "not set". */
@@ -174,6 +205,17 @@ export const InventoryItemSchema = passthroughObject({
   ammunitionType: optionalShortText,
   /** A weapon that can be thrown (dagger, javelin, dart): a throw spends one from its stack. */
   thrown: optionalFlag,
+  /** Magic item rarity (D&D 2024). */
+  rarity: text(ItemRaritySchema.optional()),
+  /** Flat enchantment bonus (+1, +2, +3): adds to weapon attack/damage, armor/shield AC, etc. */
+  magicBonus: numeric(int.min(-5).max(5).optional()),
+  /** Whether the item's magical bonuses require attunement (max 3 attuned items). */
+  requiresAttunement: optionalFlag,
+  attuned: optionalFlag,
+  /** Structured magical bonuses applied while the item is active. */
+  bonuses: text(ItemBonusesSchema.optional()),
+  /** Charges stored in the item (wands, staves, rings). */
+  charges: text(ItemChargesSchema.optional()),
   iconName: optionalShortText,
   color: optionalShortText,
   /** Id of the preset weapon, armour or gear the item was made from (D&D 2024 tables). */
@@ -214,6 +256,9 @@ export const AttackSchema = passthroughObject({
   malfunction: optionalNumber,
   /** Call of Cthulhu: an extreme success adds the maximum of the damage. */
   impale: optionalFlag,
+  /** D&D 2024 Weapon Mastery property active on this attack (Nick, Vex, Topple, Push…). */
+  mastery: optionalShortText,
+  masteryDescription: optionalLongText,
   iconName: optionalShortText,
   color: optionalShortText,
   /** Id of the preset feature that wrote this entry (a Monk's Unarmed Strike); rebuilt from the build. */
@@ -713,6 +758,8 @@ oShield is lost while holding a shield (a Monk's).
   rollDice: optionalList(passthroughObject({ on: list(shortString), dice: shortText })),
   /** Exhaustion level 0–6 (D&D 2024): −2 per level to every d20 test and −5 feet of speed; 6 is death. */
   exhaustion: numeric(int.min(0).max(6).optional()),
+  /** Heroic Inspiration (D&D 2024): spend to reroll any die of a test; Humans regain it on Long Rest. */
+  heroicInspiration: optionalFlag,
 
   sanity: numberOr(50),
   /**
@@ -804,6 +851,10 @@ export type Skill = z.infer<typeof SkillSchema>;
 export type Resource = z.infer<typeof ResourceSchema>;
 export type Currency = z.infer<typeof CurrencySchema>;
 export type LimbArmor = z.infer<typeof LimbArmorSchema>;
+export type ItemRarity = z.infer<typeof ItemRaritySchema>;
+export type ItemRecharge = z.infer<typeof ItemRechargeSchema>;
+export type ItemCharges = z.infer<typeof ItemChargesSchema>;
+export type ItemBonuses = z.infer<typeof ItemBonusesSchema>;
 export type InventoryItem = z.infer<typeof InventoryItemSchema>;
 export type Attack = z.infer<typeof AttackSchema>;
 export type Ability = z.infer<typeof AbilitySchema>;

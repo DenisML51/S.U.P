@@ -178,7 +178,7 @@ export const api = {
       apiClient.request<AuthResponse>('/me/password', { method: 'POST', body }),
   },
   assets: {
-    /** `map`: kept at its size (up to 4096 px, larger is refused); art is shrunk to fit. */
+    /** `map`: kept at its size (up to 8192 px, larger is refused); art is shrunk to fit. */
     upload: (file: Blob, purpose: 'art' | 'map' = 'art') =>
       apiClient.request<UploadedAsset>(purpose === 'map' ? '/assets?purpose=map' : '/assets', { method: 'POST', file }),
   },

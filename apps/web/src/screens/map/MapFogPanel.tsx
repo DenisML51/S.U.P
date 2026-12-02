@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { MapFogConfig, PartyMapDto, Setting } from '@itd/schema';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { NumberField, Segmented, Switch } from '../../ui/forms';
@@ -61,6 +61,18 @@ export const MapFogPanel: React.FC<{
 }) => {
   const [confirmAction, setConfirmAction] = useState<'reset-fog' | 'clear-walls' | 'clear-lights' | null>(null);
   const { fog, walls, lights } = openMap;
+  const [localWallColor, setLocalWallColor] = useState(fog.wallColor);
+  const [localDoorColor, setLocalDoorColor] = useState(fog.doorColor);
+  const colorTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => setLocalWallColor(fog.wallColor), [fog.wallColor]);
+  useEffect(() => setLocalDoorColor(fog.doorColor), [fog.doorColor]);
+  useEffect(() => () => window.clearTimeout(colorTimer.current), []);
+
+  const scheduleFogColor = (patch: Partial<MapFogConfig>) => {
+    window.clearTimeout(colorTimer.current);
+    colorTimer.current = window.setTimeout(() => onFogChange(patch), 150);
+  };
   const doors = walls.filter((w) => w.kind === 'door');
   const solidWalls = walls.length - doors.length;
 
@@ -157,8 +169,11 @@ export const MapFogPanel: React.FC<{
             <span>Стены</span>
             <input
               type="color"
-              value={fog.wallColor}
-              onChange={(e) => onFogChange({ wallColor: e.target.value })}
+              value={localWallColor}
+              onChange={(e) => {
+                setLocalWallColor(e.target.value);
+                scheduleFogColor({ wallColor: e.target.value });
+              }}
               className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent"
               aria-label="Цвет стен"
             />
@@ -184,8 +199,11 @@ export const MapFogPanel: React.FC<{
             <span>Двери и проходы</span>
             <input
               type="color"
-              value={fog.doorColor}
-              onChange={(e) => onFogChange({ doorColor: e.target.value })}
+              value={localDoorColor}
+              onChange={(e) => {
+                setLocalDoorColor(e.target.value);
+                scheduleFogColor({ doorColor: e.target.value });
+              }}
               className="h-6 w-8 cursor-pointer rounded border border-line bg-transparent"
               aria-label="Цвет дверей"
             />

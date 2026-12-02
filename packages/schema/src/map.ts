@@ -51,6 +51,8 @@ export const MapGridSchema = z.object({
   feetPerCell: z.number().int().min(1).max(100),
   /** Call of Cthulhu: MOV points a cell costs (1 MOV = 1 cell unless the master says otherwise). */
   movPerCell: z.number().int().min(1).max(10),
+  /** When false, players move without combat speed/step limits on this map (master toggle). */
+  trackSpeed: z.boolean().default(true),
 });
 export type MapGrid = z.infer<typeof MapGridSchema>;
 
@@ -64,6 +66,7 @@ export const DEFAULT_MAP_GRID: MapGrid = {
   visible: true,
   feetPerCell: 5,
   movPerCell: 1,
+  trackSpeed: true,
 };
 
 export const MapCellSchema = z.object({
@@ -472,6 +475,11 @@ export interface PartyMapDto {
   fog: MapFogConfig;
   /** Master-only wall and door segments; always empty for players. */
   walls: MapWall[];
+  /**
+   * Player-safe blocking wall/closed-door segments touching explored/visible cells (or all blocking
+   * segments when fog is disabled), used solely to validate movement previews client-side.
+   */
+  blockingWalls?: MapWall[];
   /** Master-only light sources; always empty for players. */
   lights: MapLight[];
   /** Present for players when fog of war is enabled on this map. */

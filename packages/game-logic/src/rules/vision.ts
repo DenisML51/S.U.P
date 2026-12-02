@@ -1,5 +1,9 @@
 import type { Character } from '@itd/schema';
 import type { Cell } from './grid';
+import { aggregateItemBonuses } from './magicItems';
+
+/** Upper safety cap for darkvision parsed from sheets (prevents spoofed unlimited vision). */
+export const MAX_DARKVISION_FEET = 300;
 
 export interface VisionGrid {
   cell: number;
@@ -105,11 +109,16 @@ export function pathBlockedByWalls(
   return false;
 }
 
-/** Parses darkvision range in feet from a character's traits or senses (0 when none). */
+/** Parses darkvision range in feet from a character's traits, senses, or active magic items (0..300). */
 export function heroDarkvisionFeet(
-  character: Pick<Character, 'traits'> & { senses?: string; darkvision?: number },
+  character: Pick<Character, 'traits'> & Partial<Pick<Character, 'inventory'>> & { senses?: string; darkvision?: number },
 ): number {
-  let best = typeof character.darkvision === 'number' && Number.isFinite(character.darkvision) ? character.darkvision : 0;
+  let best =
+    typeof character.darkvision === 'number' && Number.isFinite(character.darkvision) && character.darkvision > 0
+      ? character.darkvision
+      : 0;
+  const itemDv = aggregateItemBonuses(character.inventory).darkvision;
+  if (itemDv > best) best = itemDv;
   const texts: string[] = [];
   if (typeof character.senses === 'string') texts.push(character.senses);
   for (const tr of character.traits ?? []) {
@@ -123,7 +132,7 @@ export function heroDarkvisionFeet(
       if (Number.isFinite(val) && val > best) best = val;
     }
   }
-  return best;
+  return Math.max(0, Math.min(MAX_DARKVISION_FEET, best));
 }
 
 export function bitmaskSize(columns: number, rows: number): number {
@@ -202,10 +211,58 @@ export interface VisionLayers {
   darkness: Uint8Array;
 }
 
+interface BoxedWall {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+function toBoxedWalls(walls: readonly VisionWall[]): BoxedWall[] {
+  const out: BoxedWall[] = [];
+  for (const w of walls) {
+    if (w.kind === 'door' && w.open) continue;
+    out.push({
+      x1: w.x1,
+      y1: w.y1,
+      x2: w.x2,
+      y2: w.y2,
+      minX: w.x1 < w.x2 ? w.x1 : w.x2,
+      maxX: w.x1 > w.x2 ? w.x1 : w.x2,
+      minY: w.y1 < w.y2 ? w.y1 : w.y2,
+      maxY: w.y1 > w.y2 ? w.y1 : w.y2,
+    });
+  }
+  return out;
+}
+
+function isBlockedByBoxedWalls(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  walls: readonly BoxedWall[],
+): boolean {
+  const minX = ax < bx ? ax : bx;
+  const maxX = ax > bx ? ax : bx;
+  const minY = ay < by ? ay : by;
+  const maxY = ay > by ? ay : by;
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i]!;
+    if (maxX < w.minX || minX > w.maxX || maxY < w.minY || minY > w.maxY) continue;
+    if (segmentsIntersect(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2)) return true;
+  }
+  return false;
+}
+
 /**
  * Computes visibility, bright-light and magical-darkness bitmasks for a hero token on a grid.
- * Inside a magical darkness zone (`kind: 'darkness'`), all light and darkvision are suppressed and
- * heroes can only barely see 1 cell around themselves; darkness zones also block sight through them.
+ * Uses AABB wall pre-filtering, squared distances, per-light wall subsets, and bounding-box cell
+ * culling for fast execution on large maps.
  */
 export function computeVisionLayers(
   origin: Cell,
@@ -223,86 +280,170 @@ export function computeVisionLayers(
   const visible = new Uint8Array(byteLen);
   const bright = new Uint8Array(byteLen);
   const darkness = new Uint8Array(byteLen);
-  const solid = blockingWalls(walls);
+  const solid = toBoxedWalls(walls);
   const ox = grid.offsetX + (origin.x + size / 2) * grid.cell;
   const oy = grid.offsetY + (origin.y + size / 2) * grid.cell;
   const pxPerFoot = grid.cell / Math.max(1, grid.feetPerCell);
+  const clampedDarkvision = Math.max(0, Math.min(MAX_DARKVISION_FEET, darkvisionFeet));
 
   const darknessZones = lights
     .filter((l) => l.kind === 'darkness' && l.brightFeet > 0)
-    .map((l) => ({ x: l.x, y: l.y, r: l.brightFeet * pxPerFoot }));
+    .map((l) => {
+      const r = l.brightFeet * pxPerFoot;
+      return { x: l.x, y: l.y, r, rSq: r * r };
+    });
 
   const activeLights = lights
     .filter((l) => l.kind !== 'darkness')
-    .map((l) => ({
-      x: l.x,
-      y: l.y,
-      brightR: l.brightFeet * pxPerFoot,
-      totalR: (l.brightFeet + l.dimFeet) * pxPerFoot,
-    }))
+    .map((l) => {
+      const brightR = l.brightFeet * pxPerFoot;
+      const totalR = (l.brightFeet + l.dimFeet) * pxPerFoot;
+      // Pre-filter walls that can intersect any ray inside this light's radius.
+      const lxMin = l.x - totalR;
+      const lxMax = l.x + totalR;
+      const lyMin = l.y - totalR;
+      const lyMax = l.y + totalR;
+      const nearWalls = solid.filter((w) => !(w.maxX < lxMin || w.minX > lxMax || w.maxY < lyMin || w.minY > lyMax));
+      return {
+        x: l.x,
+        y: l.y,
+        brightR,
+        brightRSq: brightR * brightR,
+        totalR,
+        totalRSq: totalR * totalR,
+        walls: nearWalls,
+      };
+    })
     .filter((l) => l.totalR > 0);
 
-  const heroInDarkness = darknessZones.some((z) => Math.hypot(ox - z.x, oy - z.y) <= z.r);
+  const heroInDarkness = darknessZones.some((z) => {
+    const dx = ox - z.x;
+    const dy = oy - z.y;
+    return dx * dx + dy * dy <= z.rSq;
+  });
   const adjacentPx = (size / 2 + 1.05) * grid.cell;
+  const adjacentPxSq = adjacentPx * adjacentPx;
 
   const unlimited = !heroInDarkness && ambientLight !== 'dark' && ambientRadiusFeet <= 0;
   const effectiveFeet =
     ambientLight === 'bright'
       ? ambientRadiusFeet
-      : Math.max(ambientRadiusFeet, darkvisionFeet);
+      : Math.max(ambientRadiusFeet, clampedDarkvision);
   const personalRadiusPx = heroInDarkness
     ? adjacentPx
     : unlimited
       ? Infinity
       : Math.max(grid.cell * 1.15, effectiveFeet * pxPerFoot);
+  const personalRadiusPxSq = personalRadiusPx === Infinity ? Infinity : personalRadiusPx * personalRadiusPx;
 
-  for (let y = 0; y < rows; y++) {
+  // Compute tight cell bounding box when vision is finite (skipping unreachable map corners).
+  let minXCell = 0;
+  let maxXCell = columns - 1;
+  let minYCell = 0;
+  let maxYCell = rows - 1;
+  if (!unlimited) {
+    let pxMinX = ox - personalRadiusPx;
+    let pxMaxX = ox + personalRadiusPx;
+    let pxMinY = oy - personalRadiusPx;
+    let pxMaxY = oy + personalRadiusPx;
+    for (const z of darknessZones) {
+      if (z.x - z.r < pxMinX) pxMinX = z.x - z.r;
+      if (z.x + z.r > pxMaxX) pxMaxX = z.x + z.r;
+      if (z.y - z.r < pxMinY) pxMinY = z.y - z.r;
+      if (z.y + z.r > pxMaxY) pxMaxY = z.y + z.r;
+    }
+    if (!heroInDarkness) {
+      for (const l of activeLights) {
+        if (l.x - l.totalR < pxMinX) pxMinX = l.x - l.totalR;
+        if (l.x + l.totalR > pxMaxX) pxMaxX = l.x + l.totalR;
+        if (l.y - l.totalR < pxMinY) pxMinY = l.y - l.totalR;
+        if (l.y + l.totalR > pxMaxY) pxMaxY = l.y + l.totalR;
+      }
+    }
+    minXCell = Math.max(0, Math.min(origin.x, Math.floor((pxMinX - grid.offsetX) / grid.cell)));
+    maxXCell = Math.min(columns - 1, Math.max(origin.x + size - 1, Math.ceil((pxMaxX - grid.offsetX) / grid.cell)));
+    minYCell = Math.max(0, Math.min(origin.y, Math.floor((pxMinY - grid.offsetY) / grid.cell)));
+    maxYCell = Math.min(rows - 1, Math.max(origin.y + size - 1, Math.ceil((pxMaxY - grid.offsetY) / grid.cell)));
+  }
+
+  const hasDarkness = darknessZones.length > 0;
+  const hasLights = activeLights.length > 0;
+
+  for (let y = minYCell; y <= maxYCell; y++) {
     const cy = grid.offsetY + (y + 0.5) * grid.cell;
-    for (let x = 0; x < columns; x++) {
+    for (let x = minXCell; x <= maxXCell; x++) {
       const cx = grid.offsetX + (x + 0.5) * grid.cell;
 
-      const cellInDarkness = darknessZones.some((z) => Math.hypot(cx - z.x, cy - z.y) <= z.r);
-      if (cellInDarkness) setCell(darkness, x, y, columns, true);
+      let cellInDarkness = false;
+      if (hasDarkness) {
+        for (let i = 0; i < darknessZones.length; i++) {
+          const z = darknessZones[i]!;
+          const dx = cx - z.x;
+          const dy = cy - z.y;
+          if (dx * dx + dy * dy <= z.rSq) {
+            cellInDarkness = true;
+            break;
+          }
+        }
+        if (cellInDarkness) setCell(darkness, x, y, columns, true);
+      }
 
       const isOwnCell = x >= origin.x && x < origin.x + size && y >= origin.y && y < origin.y + size;
       if (isOwnCell) {
         setCell(visible, x, y, columns, true);
-        if (!cellInDarkness && (ambientLight === 'bright' || activeLights.some((l) => Math.hypot(cx - l.x, cy - l.y) <= l.brightR))) {
+        if (
+          !cellInDarkness &&
+          (ambientLight === 'bright' ||
+            activeLights.some((l) => {
+              const dx = cx - l.x;
+              const dy = cy - l.y;
+              return dx * dx + dy * dy <= l.brightRSq;
+            }))
+        ) {
           setCell(bright, x, y, columns, true);
         }
         continue;
       }
 
-      const distHero = Math.hypot(cx - ox, cy - oy);
+      const hdx = cx - ox;
+      const hdy = cy - oy;
+      const distHeroSq = hdx * hdx + hdy * hdy;
 
       // Inside magical darkness: only 1 cell right around the hero is barely visible (never bright).
       if (cellInDarkness || heroInDarkness) {
-        if (distHero <= adjacentPx && !isBlockedByWalls(ox, oy, cx, cy, solid)) {
+        if (distHeroSq <= adjacentPxSq && !isBlockedByBoxedWalls(ox, oy, cx, cy, solid)) {
           setCell(visible, x, y, columns, true);
         }
         continue;
       }
 
-      // Darkness zones also block line of sight passing through them.
-      if (darknessZones.some((z) => segmentIntersectsCircle(ox, oy, cx, cy, z.x, z.y, z.r))) {
-        continue;
-      }
-
       let litBright = ambientLight === 'bright';
-      let litAny = unlimited || distHero <= personalRadiusPx;
+      let litAny = unlimited || distHeroSq <= personalRadiusPxSq;
 
-      if (activeLights.length > 0) {
-        for (const light of activeLights) {
-          const d = Math.hypot(cx - light.x, cy - light.y);
-          if (d <= light.totalR && !isBlockedByWalls(light.x, light.y, cx, cy, solid)) {
+      if (hasLights && (!litAny || !litBright)) {
+        for (let i = 0; i < activeLights.length; i++) {
+          const light = activeLights[i]!;
+          const ldx = cx - light.x;
+          const ldy = cy - light.y;
+          const dSq = ldx * ldx + ldy * ldy;
+          if (dSq <= light.totalRSq && !isBlockedByBoxedWalls(light.x, light.y, cx, cy, light.walls)) {
             litAny = true;
-            if (d <= light.brightR) litBright = true;
+            if (dSq <= light.brightRSq) {
+              litBright = true;
+              break;
+            }
           }
         }
       }
 
       if (!litAny) continue;
-      if (!isBlockedByWalls(ox, oy, cx, cy, solid)) {
+
+      // Darkness zones also block line of sight passing through them.
+      if (hasDarkness && darknessZones.some((z) => segmentIntersectsCircle(ox, oy, cx, cy, z.x, z.y, z.r))) {
+        continue;
+      }
+
+      if (!isBlockedByBoxedWalls(ox, oy, cx, cy, solid)) {
         setCell(visible, x, y, columns, true);
         if (litBright) setCell(bright, x, y, columns, true);
       }

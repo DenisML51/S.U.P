@@ -128,16 +128,40 @@ export const Dialog: React.FC<DialogProps> = ({
   const setting = ownSetting ?? scopeSetting;
   const titleId = useId();
   const panelRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     OPEN_DIALOGS.push(titleId);
-    // Escape closes only the topmost dialog (a picker opened over a level-up window).
+    const FOCUSABLE =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    // Escape closes only the topmost dialog; Tab stays trapped inside the topmost dialog.
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && OPEN_DIALOGS[OPEN_DIALOGS.length - 1] === titleId) {
+      if (OPEN_DIALOGS[OPEN_DIALOGS.length - 1] !== titleId) return;
+      if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key === 'Tab' && panelRef.current) {
+        const nodes = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+          (el) => el.offsetParent !== null,
+        );
+        if (nodes.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = nodes[0]!;
+        const last = nodes[nodes.length - 1]!;
+        if (event.shiftKey && (document.activeElement === first || !panelRef.current.contains(document.activeElement))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !panelRef.current.contains(document.activeElement))) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -147,7 +171,7 @@ export const Dialog: React.FC<DialogProps> = ({
       OPEN_DIALOGS.splice(OPEN_DIALOGS.lastIndexOf(titleId), 1);
       previous?.focus?.();
     };
-  }, [open, onClose, titleId]);
+  }, [open, titleId]);
 
   const [measure, contentHeight] = useHeight(swapKey);
   const focusFirstField = () => focusInto(panelRef.current, false);

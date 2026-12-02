@@ -318,6 +318,18 @@ export function GridSettingsForm<G extends GridSettings>({
         </div>
       </div>
 
+      {/* Combat speed tracking toggle */}
+      <div className="flex flex-col gap-1 border-t border-line/50 pt-3">
+        <Switch
+          checked={grid.trackSpeed !== false}
+          onChange={(trackSpeed) => set({ trackSpeed })}
+          label="Учитывать скорость в бою"
+        />
+        <p className="text-[11px] text-ink-faint">
+          Если выключить, игроки ходят по этой карте без ограничения скорости и подсчёта шагов даже в бою.
+        </p>
+      </div>
+
       <span className="text-[11px] text-ink-faint">
         Картинка {size.width}×{size.height} px · {columns} × {rows} клеток
       </span>

@@ -1,15 +1,22 @@
 import type { Character, InventoryItem, Limb, LimbArmor } from '@itd/schema';
 import { BASE_ARMOR_CLASS, SHIELD_ARMOR_BONUS } from '../content/progression';
 import { attributeModifier } from './abilities';
+import { aggregateItemBonuses, armorMagicBonus } from './magicItems';
 
-/** Shields are ordinary items recognised by name; the sheet has no dedicated item type for them. */
-export const isShield = (item: Pick<InventoryItem, 'name'>): boolean => {
-  const name = item.name.toLowerCase();
-  return name.includes('щит') || name.includes('shield');
+const SHIELD_NAME_RX = /(?:^|[^а-яёa-z])(щит[а-яё]*|shield|баклер[а-яё]*|buckler)(?:$|[^а-яёa-z])/i;
+
+/** Shields are recognised by explicit flag, preset ref, or whole-word shield name (never matching "защиты"). */
+export const isShield = (item: Pick<InventoryItem, 'name'> & Partial<Pick<InventoryItem, 'shield' | 'ref' | 'type'>>): boolean => {
+  if (item.shield || item.ref === 'shield') return true;
+  if (item.type === 'weapon' || item.type === 'ammunition') return false;
+  return SHIELD_NAME_RX.test(item.name);
 };
 
 export const equippedArmor = (inventory: readonly InventoryItem[]): InventoryItem | undefined =>
   inventory.find((item) => item.type === 'armor' && item.equipped && !isShield(item));
+
+export const equippedShield = (inventory: readonly InventoryItem[]): InventoryItem | undefined =>
+  inventory.find((item) => item.equipped && isShield(item));
 
 /** One term of an armour class: "броня 16", "ЛВК 2", "щит 2". */
 export interface ArmorClassPart {
@@ -83,19 +90,24 @@ function gearParts(character: ArmorSource): ArmorClassPart[] {
   const form = character.armorClassBonus?.form;
   if (form) return [{ label: 'облик', value: form }];
   const armor = equippedArmor(character.inventory);
-  const shield = hasShield(character);
-  const shieldPart = { label: 'щит', value: shield ? SHIELD_ARMOR_BONUS : 0 };
-  if (!armor) return [...unarmoredParts(character), shieldPart];
+  const shieldItem = equippedShield(character.inventory);
+  const shieldTotal = shieldItem ? SHIELD_ARMOR_BONUS + armorMagicBonus(shieldItem) : 0;
+  const shieldPart = { label: 'щит', value: shieldTotal };
+  const magicAc = aggregateItemBonuses(character.inventory).ac;
+  const magicPart = { label: 'магия', value: magicAc };
+  if (!armor) return [...unarmoredParts(character), shieldPart, magicPart];
 
   const dexterity = attributeModifier(character, 'dexterity');
   const cap = armor.maxDexModifier;
   const appliedDexterity = !armor.dexModifier ? 0 : cap === null || cap === undefined ? dexterity : Math.min(dexterity, cap);
   const bonus = character.armorClassBonus;
+  const armorBase = (armor.baseAC ?? BASE_ARMOR_CLASS) + armorMagicBonus(armor);
   return [
-    { label: 'броня', value: armor.baseAC ?? BASE_ARMOR_CLASS },
+    { label: 'броня', value: armorBase },
     { label: 'ЛВК', value: appliedDexterity },
     shieldPart,
     { label: 'особенности', value: (bonus?.always ?? 0) + (bonus?.armored ?? 0) + (armor.dexModifier === false ? 0 : (bonus?.noHeavyArmor ?? 0)) },
+    magicPart,
   ];
 }
 
@@ -114,8 +126,13 @@ export const armorClassOf = (character: ArmorSource): number => armorClassBreakd
  * one, otherwise 10 + Dexterity as for an unarmoured hero. A shield protects the hero, not a limb.
  */
 function limbGearParts(character: ArmorSource, limbId: string): ArmorClassPart[] {
-  const fromArmor = equippedArmor(character.inventory)?.limbACs?.[limbId as keyof LimbArmor];
-  return fromArmor ? [{ label: 'броня', value: fromArmor }] : unarmoredParts(character);
+  const armor = equippedArmor(character.inventory);
+  const fromArmor = armor?.limbACs?.[limbId as keyof LimbArmor];
+  const magicAc = aggregateItemBonuses(character.inventory).ac;
+  const magicPart = magicAc ? [{ label: 'магия', value: magicAc }] : [];
+  return fromArmor
+    ? [{ label: 'броня', value: fromArmor + armorMagicBonus(armor!) }, ...magicPart]
+    : [...unarmoredParts(character), ...magicPart];
 }
 
 export const limbArmorClassBreakdown = (

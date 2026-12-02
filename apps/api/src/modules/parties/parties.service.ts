@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { summarizeCharacter } from '@itd/game-logic';
+import { summarizeCharacter, totalMaxHP } from '@itd/game-logic';
 import {
   INVITE_CODE_ALPHABET,
   INVITE_CODE_LENGTH,
@@ -350,6 +350,8 @@ export class PartiesService implements CharacterChangeListener {
         .where(and(eq(partyHeroes.id, heroId), eq(partyHeroes.partyId, partyId)));
       if (!hero) throw notFound('Герой за столом не найден');
 
+      // Lock the user row BEFORE characters to match CharactersService.put lock order (avoids AB-BA deadlock).
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, hero.userId)).for('update');
       const [sheet] = await tx
         .select()
         .from(characters)
@@ -358,10 +360,11 @@ export class PartiesService implements CharacterChangeListener {
       if (!sheet) throw notFound('Персонаж не найден');
 
       const doc = migrateCharacter(sheet.data);
+      const effectiveMaxHP = totalMaxHP(doc);
       let nextHP = doc.currentHP;
       let nextTemp = doc.tempHP ?? 0;
       if (input.currentHP !== undefined) {
-        nextHP = Math.max(0, Math.min(doc.maxHP, input.currentHP));
+        nextHP = Math.max(0, Math.min(effectiveMaxHP, input.currentHP));
       } else if (input.delta !== undefined) {
         if (input.delta < 0) {
           let dmg = -input.delta;
@@ -372,7 +375,7 @@ export class PartiesService implements CharacterChangeListener {
           }
           nextHP = Math.max(0, nextHP - dmg);
         } else {
-          nextHP = Math.min(doc.maxHP, nextHP + input.delta);
+          nextHP = Math.min(effectiveMaxHP, nextHP + input.delta);
         }
       }
       if (nextHP === doc.currentHP && nextTemp === (doc.tempHP ?? 0)) return null;

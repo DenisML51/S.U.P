@@ -1,7 +1,7 @@
 import type { Character, HistoryEntry } from './character';
 
-/** How many history entries a sheet keeps. Older entries are dropped on write and on merge. */
-export const HISTORY_LIMIT = 30;
+/** How many history entries a sheet keeps. Aligned with `LIMITS.history` in character schema. */
+export const HISTORY_LIMIT = 200;
 
 type Json = unknown;
 type JsonObject = Record<string, Json>;

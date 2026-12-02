@@ -4,6 +4,7 @@ import { npcMinHP, type CombatantDto, type PartyDto, type PartyNpcDto } from '@i
 import { assetUrl } from '../../data/api/client';
 import { usePartyStore } from '../../store/usePartyStore';
 import { ConfirmDialog, Dialog } from '../../ui/Dialog';
+import { Switch } from '../../ui/forms';
 import { GameIcon } from '../../ui/GameIcon';
 import { IconCombat, IconPrev } from '../../ui/icons';
 import { Button, IconButton, Meter } from '../../ui/primitives';
@@ -19,10 +20,12 @@ import { QuickHpControl } from './TokenInspector';
  */
 export const MapCombatSidebar: React.FC<{
   party: PartyDto;
+  trackSpeed?: boolean;
+  onToggleTrackSpeed?: (trackSpeed: boolean) => void;
   onStartCombat: () => void;
   onMassDamage: () => void;
   onFocusCombatant: (combatant: CombatantDto) => void;
-}> = ({ party, onStartCombat, onMassDamage, onFocusCombatant }) => {
+}> = ({ party, trackSpeed = true, onToggleTrackSpeed, onStartCombat, onMassDamage, onFocusCombatant }) => {
   const store = usePartyStore.getState();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingInit, setEditingInit] = useState<CombatantDto | null>(null);
@@ -115,6 +118,15 @@ export const MapCombatSidebar: React.FC<{
                 + Участник
               </Button>
             </div>
+          </div>
+        )}
+        {onToggleTrackSpeed && (
+          <div className="border-t border-line/50 pt-1.5">
+            <Switch
+              checked={trackSpeed}
+              onChange={onToggleTrackSpeed}
+              label="Учёт шагов на карте"
+            />
           </div>
         )}
       </div>

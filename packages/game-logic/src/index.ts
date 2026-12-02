@@ -20,6 +20,7 @@ export * from './rules/grid';
 export * from './rules/health';
 export * from './rules/history';
 export * from './rules/inventory';
+export * from './rules/magicItems';
 export * from './rules/movement';
 export * from './rules/pointBuy';
 export * from './rules/progression';

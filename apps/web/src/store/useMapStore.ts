@@ -21,6 +21,9 @@ import { create } from 'zustand';
 import { ApiError, NetworkError, api } from '../data/api/client';
 import type { Workspace } from '../data/workspace';
 
+/** In-flight cell-by-cell walk animations keyed by tokenId (cancelled if a newer move arrives). */
+const tokenWalkTimers = new Map<string, number[]>();
+
 export interface LiveMapPing {
   id: string;
   x: number;
@@ -864,27 +867,52 @@ export const useMapStore = create<MapState>((set, get) => {
           }));
         }
         if (event.type === 'mapToken' && watchers.has(event.partyId)) {
-          set((s) => {
-            const list = s.maps[event.partyId];
-            if (!list) return s;
+          const applyPosition = (x: number, y: number): boolean => {
             let found = false;
-            const next = list.map((m) => {
-              if (m.id !== event.mapId) return m;
-              return {
-                ...m,
-                tokens: m.tokens.map((t) => {
-                  if (t.id !== event.tokenId) return t;
-                  found = true;
-                  return { ...t, x: event.x, y: event.y };
-                }),
-              };
+            set((s) => {
+              const list = s.maps[event.partyId];
+              if (!list) return s;
+              const next = list.map((m) => {
+                if (m.id !== event.mapId) return m;
+                return {
+                  ...m,
+                  tokens: m.tokens.map((t) => {
+                    if (t.id !== event.tokenId) return t;
+                    found = true;
+                    return { ...t, x, y };
+                  }),
+                };
+              });
+              return found ? { maps: { ...s.maps, [event.partyId]: next } } : s;
             });
-            if (!found) {
-              void get().refresh(event.partyId);
-              return s;
+            return found;
+          };
+
+          // Cancel any in-flight step walk for this token before starting the next move.
+          const prevTimers = tokenWalkTimers.get(event.tokenId);
+          if (prevTimers) {
+            for (const id of prevTimers) window.clearTimeout(id);
+            tokenWalkTimers.delete(event.tokenId);
+          }
+
+          const steps = event.path && event.path.length > 2 ? event.path.slice(1) : [{ x: event.x, y: event.y }];
+          const first = steps[0]!;
+          if (!applyPosition(first.x, first.y)) {
+            void get().refresh(event.partyId);
+          } else if (steps.length > 1) {
+            const timers: number[] = [];
+            for (let i = 1; i < steps.length; i++) {
+              const step = steps[i]!;
+              const isLast = i === steps.length - 1;
+              timers.push(
+                window.setTimeout(() => {
+                  applyPosition(step.x, step.y);
+                  if (isLast) tokenWalkTimers.delete(event.tokenId);
+                }, i * 95),
+              );
             }
-            return { maps: { ...s.maps, [event.partyId]: next } };
-          });
+            tokenWalkTimers.set(event.tokenId, timers);
+          }
         }
         if (event.type === 'changed' && event.partyId === null) for (const id of watchers.keys()) void get().refresh(id);
       });
