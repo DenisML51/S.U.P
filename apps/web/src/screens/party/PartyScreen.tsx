@@ -11,6 +11,7 @@ import {
 } from '@itd/schema';
 import { useCharacterStore } from '../../store/useCharacterStore';
 import { useChatStore } from '../../store/useChatStore';
+import { usePartyMaps } from '../../store/useMapStore';
 import { useNavStore } from '../../store/useNavStore';
 import { useParty, usePartyStore } from '../../store/usePartyStore';
 import { useSessionStore } from '../../store/useSessionStore';
@@ -52,6 +53,7 @@ import { actsByDex, initiativeBonusOf, isCocFight, npcFirearmReady } from './par
 import { StartCombatDialog } from './StartCombatDialog';
 import { TableDecks } from './PartyDecks';
 import { Companions, MyHero } from './PlayerSeat';
+import { HeroLocationCard } from './HeroLocationCard';
 import { MasterDiceDialog } from './MasterDiceDialog';
 import { RollCallDialog } from './RollCallDialog';
 import { GameIcon } from '../../ui/GameIcon';
@@ -148,6 +150,15 @@ const Table: React.FC<{ party: PartyDto; onOpenSettings: () => void; onHome: () 
   const unread = useChatStore((s) => s.unread[party.id] ?? 0);
 
   const myHeroes = party.heroes.filter((hero) => hero.ownerId === userId);
+  const mapsEnabled = party.rules !== 'coc7' && party.combatRules !== 'coc7';
+  const partyMaps = usePartyMaps(
+    !isMaster && party.sessionStartedAt && mapsEnabled && myHeroes[0] ? party.id : undefined,
+    party.sessionStartedAt,
+  );
+  const heroMap =
+    !isMaster && party.sessionStartedAt && mapsEnabled && myHeroes[0]
+      ? partyMaps?.find((m) => m.tokens.some((t) => t.kind === 'hero' && t.heroId === myHeroes[0]!.id))
+      : undefined;
   // The master's own heroes in the fight, in the order of turns: the master plays them from the combat
   // screen, starting with the one whose turn it is.
   const myFighters = (party.combat?.combatants ?? []).flatMap((c) => {
@@ -367,6 +378,15 @@ const Table: React.FC<{ party: PartyDto; onOpenSettings: () => void; onHome: () 
               <>
                 {/* On a narrow screen the player's own hero comes first, before the others. */}
                 {!desktop && myHero}
+                {heroMap && myHeroes[0] && (
+                  <HeroLocationCard
+                    party={party}
+                    hero={myHeroes[0]}
+                    map={heroMap}
+                    userId={userId}
+                    onOpenMap={() => void loadCharacter(myHeroes[0]!.characterId, 'hotbar')}
+                  />
+                )}
                 <Companions party={party} userId={userId} />
               </>
             )}

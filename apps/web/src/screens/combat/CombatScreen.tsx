@@ -39,9 +39,9 @@ const HUD_MODE_KEY = 'itd.combat.hudMode';
 function useHudCompact(): [boolean, () => void] {
   const [compact, setCompact] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(HUD_MODE_KEY) === 'compact';
+      return localStorage.getItem(HUD_MODE_KEY) !== 'full';
     } catch {
-      return false;
+      return true;
     }
   });
   const toggle = () =>

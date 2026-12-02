@@ -504,3 +504,32 @@ button.ui-initiative__token:hover .ui-initiative__portrait {
     overflow: visible;
   }
 }
+
+/* ---------------------------------------------------------------- Player hero location card */
+.ui-location-card__preview {
+  cursor: pointer;
+  border-bottom: 1px solid rgb(var(--c-line) / 0.6);
+}
+@media (min-width: 640px) {
+  .ui-location-card__preview {
+    border-bottom: 0;
+    border-right: 1px solid rgb(var(--c-line) / 0.6);
+  }
+}
+.ui-location-card__preview .ui-corner {
+  width: 20px;
+  height: 20px;
+}
+.ui-location-card__pulse {
+  animation: ui-location-pulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes ui-location-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
