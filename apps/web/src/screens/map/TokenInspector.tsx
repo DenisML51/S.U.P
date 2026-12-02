@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MAP_LIMITS, type MapTokenDto, type PartyDto, type TokenCrop } from '@itd/schema';
+import { MAP_LIMITS, npcMinHP, type MapTokenDto, type PartyDto, type TokenCrop } from '@itd/schema';
 import { api } from '../../data/api/client';
 import { reportMapError, useMapStore } from '../../store/useMapStore';
+import { usePartyStore } from '../../store/usePartyStore';
 import { GameIcon, type GameIconId } from '../../ui/GameIcon';
 import { IconTrash } from '../../ui/icons';
 import { Segmented, Switch } from '../../ui/forms';
-import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
+import { Button, Field, IconButton, Input, Meter, SectionTitle } from '../../ui/primitives';
 
 const PROP_ICONS: { id: GameIconId; label: string }[] = [
   { id: 'open-treasure-chest', label: 'Сундук' },
@@ -20,9 +21,79 @@ const PROP_ICONS: { id: GameIconId; label: string }[] = [
 
 const DEFAULT_CROP: TokenCrop = { x: 0, y: 0, zoom: 1 };
 
+/** Compact HP meter + damage/heal controls used in both `TokenInspector` and `MapCombatSidebar`. */
+export const QuickHpControl: React.FC<{
+  currentHP: number;
+  maxHP: number;
+  tempHP?: number;
+  armorClass?: number;
+  onDelta: (delta: number) => void;
+}> = ({ currentHP, maxHP, tempHP = 0, armorClass, onDelta }) => {
+  const [raw, setRaw] = useState('');
+
+  const apply = (sign: -1 | 1) => {
+    const cleaned = raw.trim().replace(/^[+-]/, '');
+    const n = Number(cleaned);
+    if (!Number.isFinite(n) || n <= 0) return;
+    onDelta(sign * Math.round(n));
+    setRaw('');
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded border border-line/60 bg-bg/50 p-2.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium tabular-nums text-ink">
+          ХП: {currentHP}/{maxHP}
+          {tempHP > 0 && <span className="ml-1 text-accent">+{tempHP}</span>}
+        </span>
+        {armorClass !== undefined && <span className="tabular-nums text-ink-faint">КД {armorClass}</span>}
+      </div>
+      <Meter value={Math.max(0, currentHP)} max={Math.max(1, maxHP)} extra={tempHP} tone="hp" height={6} label="Хиты" />
+      <form
+        className="flex items-center gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmed = raw.trim();
+          if (!trimmed) return;
+          apply(trimmed.startsWith('+') ? 1 : -1);
+        }}
+      >
+        <Input
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+          placeholder="Урон"
+          inputMode="numeric"
+          className="min-w-0 flex-1 py-1 text-xs"
+          aria-label="Изменить хиты"
+        />
+        <Button size="sm" variant="danger" onClick={() => apply(-1)} title="Нанести урон">
+          −
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => apply(1)} title="Вылечить">
+          +
+        </Button>
+      </form>
+      <div className="flex flex-wrap gap-1">
+        {[-1, -5, -10, 5].map((d) => (
+          <Button
+            key={d}
+            size="sm"
+            variant="ghost"
+            className="px-2 py-0.5 text-[11px] tabular-nums"
+            onClick={() => onDelta(d)}
+          >
+            {d > 0 ? `+${d}` : d}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 /**
- * Inspector for a selected token in the master's map editor: size (1×1..4×4), master-only hidden
- * flag, prop label/icon, custom image + circular framing (offset & zoom), and removal.
+ * Inspector for a selected token in the master's map editor: quick HP damage/heal for heroes &
+ * NPCs, size (1×1..4×4), master-only hidden flag, prop label/icon, custom image + circular framing
+ * (offset & zoom), and removal.
  */
 export const TokenInspector: React.FC<{
   party: PartyDto;
@@ -31,6 +102,8 @@ export const TokenInspector: React.FC<{
 }> = ({ party, token, onRemoved }) => {
   const updateToken = useMapStore((s) => s.updateToken);
   const removeToken = useMapStore((s) => s.removeToken);
+  const updateNpc = usePartyStore((s) => s.updateNpc);
+  const adjustHeroHp = usePartyStore((s) => s.adjustHeroHp);
   const [label, setLabel] = useState(token.label);
   const [crop, setCrop] = useState<TokenCrop>(token.crop ?? DEFAULT_CROP);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -38,14 +111,12 @@ export const TokenInspector: React.FC<{
   useEffect(() => setLabel(token.label), [token.id, token.label]);
   useEffect(() => setCrop(token.crop ?? DEFAULT_CROP), [token.id, token.crop]);
 
-  const title =
-    token.kind === 'hero'
-      ? (party.heroes.find((h) => h.id === token.heroId)?.name ?? 'Герой')
-      : token.kind === 'npc'
-        ? ((party.npcs ?? []).find((n) => n.id === token.npcId)?.name ?? 'НПС')
-        : token.label || 'Предмет';
+  const hero = token.kind === 'hero' ? party.heroes.find((h) => h.id === token.heroId) : undefined;
+  const npc = token.kind === 'npc' ? (party.npcs ?? []).find((n) => n.id === token.npcId) : undefined;
+  const title = hero?.name ?? npc?.name ?? (token.label || 'Предмет');
 
   const kindLabel = token.kind === 'hero' ? 'Герой' : token.kind === 'npc' ? 'НПС' : 'Предмет';
+  const coc = party.rules === 'coc7';
 
   const commitCrop = (next: TokenCrop) => {
     setCrop(next);
@@ -81,6 +152,29 @@ export const TokenInspector: React.FC<{
           <IconTrash width={16} height={16} />
         </IconButton>
       </div>
+
+      {hero?.vitals && (
+        <QuickHpControl
+          currentHP={hero.vitals.currentHP}
+          maxHP={hero.vitals.maxHP}
+          tempHP={hero.vitals.tempHP}
+          armorClass={hero.vitals.armorClass}
+          onDelta={(delta) => void adjustHeroHp(party.id, hero.id, { delta })}
+        />
+      )}
+
+      {npc && (
+        <QuickHpControl
+          currentHP={npc.currentHP}
+          maxHP={npc.maxHP}
+          armorClass={npc.armorClass}
+          onDelta={(delta) => {
+            const floor = npcMinHP(coc || Boolean(npc.coc));
+            const nextHP = Math.max(floor, Math.min(npc.maxHP, npc.currentHP + delta));
+            if (nextHP !== npc.currentHP) void updateNpc(party.id, npc.id, { currentHP: nextHP });
+          }}
+        />
+      )}
 
       <div className="flex flex-col gap-1.5">
         <span className="text-[11px] uppercase tracking-[0.16em] text-ink-faint">Размер</span>

@@ -2304,5 +2304,19 @@
   "Удалить дверь": "Delete door",
   "Сбросить исследованное": "Reset explored",
   "Очистить стены": "Clear walls",
-  "Убрать свет": "Clear lights"
+  "Убрать свет": "Clear lights",
+  "Герой за столом не найден": "Hero not found at the table",
+  "Бой сейчас не идёт.": "No combat in progress.",
+  "Откройте сессию на столе партии, чтобы начать бой.": "Start a session on the party table to begin combat.",
+  "Предыдущий ход": "Previous turn",
+  "· КД": "· AC",
+  "Карточка НПС": "NPC sheet",
+  "Левая панель карты": "Left map panel",
+  "Бой ●": "Combat ●",
+  "ХП:": "HP:",
+  "КД": "AC",
+  "Изменить хиты": "Adjust HP",
+  "Нанести урон": "Deal damage",
+  "Вылечить": "Heal",
+  "Укажите изменение хитов": "Specify HP change"
 }

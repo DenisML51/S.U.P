@@ -145,6 +145,15 @@ export type AddPartyHeroRequest = z.input<typeof AddPartyHeroRequestSchema>;
 export const UpdatePartyHeroRequestSchema = z.object({ hidden: z.boolean() });
 export type UpdatePartyHeroRequest = z.input<typeof UpdatePartyHeroRequestSchema>;
 
+/** The master deals damage to or heals a seated hero directly from the map or combat tracker. */
+export const AdjustHeroHpRequestSchema = z
+  .object({
+    delta: z.number().int().min(-9999).max(9999).optional(),
+    currentHP: z.number().int().min(0).max(9999).optional(),
+  })
+  .refine((v) => v.delta !== undefined || v.currentHP !== undefined, 'Укажите изменение хитов');
+export type AdjustHeroHpRequest = z.input<typeof AdjustHeroHpRequestSchema>;
+
 const hp = z.number().int().min(-9999).max(9999);
 
 /** Which side an NPC stands on: against the heroes, or with them. */

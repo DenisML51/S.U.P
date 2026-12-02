@@ -1,6 +1,7 @@
 import {
   AddCombatantsRequestSchema,
   AddPartyHeroRequestSchema,
+  AdjustHeroHpRequestSchema,
   CombatantParamsSchema,
   CreateNpcRequestSchema,
   CreatePartyRequestSchema,
@@ -141,6 +142,16 @@ export const partyRoutes: FastifyPluginAsyncZod<PartyRoutesOptions> = async (
     async (request, reply) => {
       const { id, heroId } = request.params;
       await parties.setHeroHidden(request.userId, id, heroId, request.body.hidden);
+      return reply.status(204).send();
+    },
+  );
+
+  app.patch(
+    '/parties/:id/heroes/:heroId/hp',
+    { schema: { params: PartyHeroParamsSchema, body: AdjustHeroHpRequestSchema } },
+    async (request, reply) => {
+      const { id, heroId } = request.params;
+      await parties.adjustHeroHp(request.userId, id, heroId, request.body);
       return reply.status(204).send();
     },
   );

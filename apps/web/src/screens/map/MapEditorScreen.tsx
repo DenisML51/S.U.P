@@ -33,6 +33,7 @@ import { StartCombatDialog } from '../party/StartCombatDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard, type BoardFogTool, type BoardMarkTool, type BoardPlacementPreview } from './MapBoard';
+import { MapCombatSidebar } from './MapCombatSidebar';
 import { MapCropDialog } from './MapCropDialog';
 import { MapFogPanel, type LightDraft } from './MapFogPanel';
 import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
@@ -120,6 +121,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const store = useMapStore.getState();
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<'maps' | 'combat'>('maps');
   const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'triggers' | 'fog' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
@@ -513,24 +515,65 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         <EmptyMaps onAdd={() => newFile.current?.click()} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <MapShelf
-            maps={maps.map((m) => ({
-              id: m.id,
-              name: m.name,
-              thumb: m.imageAssetId ? (
-                <img src={assetUrl(m.imageAssetId)} alt="" loading="lazy" />
-              ) : (
-                <span className="ui-shelf__missing">нет картинки</span>
-              ),
-              ...shelfSummary(m, party),
-            }))}
-            openId={open!.id}
-            dropId={dropMapId}
-            onOpen={setOpenId}
-            onDragHover={setDropMapId}
-            onDropPayload={onDropOnShelf}
-            onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
-          />
+          <div className="flex w-[15.5rem] shrink-0 flex-col border-r border-line/70 bg-surface/90">
+            <div className="border-b border-line/60 px-2.5 pt-2.5">
+              <Tabs
+                label="Левая панель карты"
+                value={leftTab}
+                onChange={(v) => setLeftTab(v as 'maps' | 'combat')}
+                items={[
+                  { id: 'maps', label: 'Карты', count: maps.length },
+                  {
+                    id: 'combat',
+                    label: party.combat ? 'Бой ●' : 'Бой',
+                    count: party.combat ? party.combat.combatants.length : undefined,
+                  },
+                ]}
+              />
+            </div>
+            {leftTab === 'maps' ? (
+              <MapShelf
+                className="min-h-0 flex-1 !w-full !border-r-0"
+                maps={maps.map((m) => ({
+                  id: m.id,
+                  name: m.name,
+                  thumb: m.imageAssetId ? (
+                    <img src={assetUrl(m.imageAssetId)} alt="" loading="lazy" />
+                  ) : (
+                    <span className="ui-shelf__missing">нет картинки</span>
+                  ),
+                  ...shelfSummary(m, party),
+                }))}
+                openId={open!.id}
+                dropId={dropMapId}
+                onOpen={setOpenId}
+                onDragHover={setDropMapId}
+                onDropPayload={onDropOnShelf}
+                onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
+              />
+            ) : (
+              <MapCombatSidebar
+                party={party}
+                onStartCombat={() => setStartCombatOpen(true)}
+                onMassDamage={() => setMassDamageNpcs([])}
+                onFocusCombatant={(combatant) => {
+                  for (const m of maps) {
+                    const tok = m.tokens.find((t) =>
+                      combatant.kind === 'hero'
+                        ? t.kind === 'hero' && t.heroId === combatant.refId
+                        : t.kind === 'npc' && t.npcId === combatant.refId,
+                    );
+                    if (tok) {
+                      if (m.id !== open!.id) setOpenId(m.id);
+                      setSelectedIds([tok.id]);
+                      setFocus({ tokenId: tok.id, nonce: Date.now() });
+                      break;
+                    }
+                  }
+                }}
+              />
+            )}
+          </div>
           <MapCanvas
             key={open!.id}
             party={party}
@@ -873,7 +916,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         <MassDamageDialog
           open
           party={party}
-          initialNpcIds={massDamageNpcs}
+          initialNpcIds={massDamageNpcs.length > 0 ? massDamageNpcs : undefined}
           onClose={() => setMassDamageNpcs(null)}
         />
       )}

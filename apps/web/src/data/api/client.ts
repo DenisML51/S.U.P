@@ -17,6 +17,7 @@ import type {
   UpdateTokenRequest,
   UpdateTriggerRequest,
   AddCombatantsRequest,
+  AdjustHeroHpRequest,
   AuthResponse,
   ChangePasswordRequest,
   CharacterRecordDto,
@@ -214,6 +215,8 @@ export const api = {
       apiClient.request<{ id: string }>(`/parties/${encode(id)}/heroes`, { method: 'POST', body: { characterId } }),
     setHeroHidden: (id: string, heroId: string, hidden: boolean) =>
       apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}`, { method: 'PATCH', body: { hidden } }),
+    adjustHeroHp: (id: string, heroId: string, body: AdjustHeroHpRequest) =>
+      apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}/hp`, { method: 'PATCH', body }),
     removeHero: (id: string, heroId: string) =>
       apiClient.request<void>(`/parties/${encode(id)}/heroes/${encode(heroId)}`, { method: 'DELETE' }),
     createNpc: (id: string, body: CreateNpcRequest) =>
