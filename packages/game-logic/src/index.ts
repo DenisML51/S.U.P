@@ -16,6 +16,7 @@ export * from './rules/d20';
 export * from './rules/damageRules';
 export * from './rules/currency';
 export * from './rules/dice';
+export * from './rules/grid';
 export * from './rules/health';
 export * from './rules/history';
 export * from './rules/inventory';
