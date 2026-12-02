@@ -39,6 +39,18 @@ const GRID: GridSettings = {
 };
 
 const MAPS: KitMap[] = [
+  // The sample map, if it is in public/dev-maps (not in git): 5400 × 6600 with 300 px cells, shrunk to 180 px cells.
+  {
+    id: 'mill',
+    name: 'Мельница на Гнилом болоте',
+    subtitle: 'Туманные топи',
+    width: 3240,
+    height: 3960,
+    image: '/dev-maps/mill.webp',
+    tone: '#4a4a2c',
+    grid: { ...GRID, cell: 180, opacity: 0.2 },
+    entry: { x: 2, y: 9 },
+  },
   { id: 'crypt', name: 'Склеп под часовней', subtitle: 'Серые холмы', width: SKETCH.columns * SKETCH.cell, height: SKETCH.rows * SKETCH.cell, tone: '#3b342b', grid: GRID, entry: { x: 4, y: 4 } },
   { id: 'road', name: 'Тракт у Серых холмов', subtitle: 'Пограничье', width: 1800, height: 1260, tone: '#3d4a2c', grid: GRID, entry: { x: 12, y: 8 } },
   { id: 'tavern', name: 'Таверна «Ржавый гвоздь»', subtitle: 'Вельден, нижний город', width: 1400, height: 1050, tone: '#4a3220', grid: GRID, entry: { x: 9, y: 7 } },
@@ -54,6 +66,10 @@ const CONDITION = {
 type KitToken = BoardToken & { map: string; hero?: boolean };
 
 const TOKENS: KitToken[] = [
+  { id: 'scout', map: 'mill', name: 'Разведчик', icon: 'archer', side: 'enemy', size: 1, x: 9, y: 4, movable: true, hp: { current: 16, max: 16 } },
+  { id: 'hag', map: 'mill', name: 'Болотная карга', icon: 'witch-face', side: 'enemy', size: 1, x: 11, y: 7, movable: true, hidden: true, hp: { current: 52, max: 52 } },
+  { id: 'troll', map: 'mill', name: 'Тролль', icon: 'giant', side: 'enemy', size: 2, x: 4, y: 15, movable: true, hp: { current: 84, max: 84 } },
+  { id: 'wagon', map: 'mill', name: 'Фургон', icon: 'wheat', side: 'prop', size: 2, x: 1, y: 1, movable: true },
   { id: 'kyle', map: 'crypt', hero: true, name: 'Кайл Ворн', icon: 'hood', side: 'hero', size: 1, x: 5, y: 4, movable: true, current: true, hp: { current: 31, max: 38 }, conditions: [CONDITION.concentration] },
   { id: 'mira', map: 'crypt', hero: true, name: 'Мира Иль', icon: 'woman-elf-face', side: 'hero', size: 1, x: 4, y: 5, movable: true, hp: { current: 9, max: 24 }, conditions: [CONDITION.poisoned] },
   { id: 'tuck', map: 'crypt', hero: true, name: 'Брат Тук', icon: 'dwarf-face', side: 'hero', size: 1, x: 6, y: 6, movable: true, down: true, hp: { current: 0, max: 30 }, conditions: [CONDITION.prone] },
@@ -78,6 +94,10 @@ const MARKS: Record<string, BoardMark[]> = {
   ],
   road: [{ id: 'r1', kind: 'label', x: 300, y: 200, text: 'На Вельден →' }],
   tavern: [],
+  mill: [
+    { id: 'w1', kind: 'label', x: 1700, y: 300, text: 'Старая мельница' },
+    { id: 'w2', kind: 'icon', x: 3000, y: 2200, icon: 'trap-mask', hidden: true },
+  ],
 };
 
 /** A plain field standing in for a map without its own picture: a ground colour and a hint. */
@@ -106,7 +126,7 @@ export const MapKit: React.FC = () => {
   useDocumentSetting(setting);
   const [viewer, setViewer] = useState<TokenViewer>('master');
   const [maps, setMaps] = useState(MAPS);
-  const [openId, setOpenId] = useState('crypt');
+  const [openId, setOpenId] = useState('mill');
   const [tokens, setTokens] = useState(TOKENS);
   const [dropId, setDropId] = useState<string | null>(null);
   const [title, setTitle] = useState<{ title: string; subtitle?: string; nonce: number } | null>(null);

@@ -38,3 +38,7 @@ photos/
 /*.jpeg
 /*.webp
 /refs
+
+# Sample maps for the dev showcase (third-party art, not ours to publish)
+apps/web/public/dev-maps/
+/4n53f0wes05i1.jpeg
