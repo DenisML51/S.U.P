@@ -2212,5 +2212,7 @@
   "Ячейки заклинаний · {0} круг": "Spell Slots · Level {0}",
   "Ячейки полны": "Slots are full",
   "Ящер": "Lizard",
-  "Ящерица": "Lizard"
+  "Ящерица": "Lizard",
+  "Перетащите фишку на карту или на миниатюру локации слева. Shift+клик по героям — выбрать группу для переноса.": "Drag a token onto the map or onto a location thumbnail on the left. Shift+click heroes to select a group to transfer.",
+  "— перетащите на карту слева или на поле.": "— drag onto a map on the left or onto the board."
 }

@@ -113,6 +113,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [openId, setOpenId] = useState<string | null>(null);
   const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
   const [selectBox, setSelectBox] = useState(false);
   const [dropMapId, setDropMapId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
@@ -185,7 +186,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
 
   const placeAt = useCallback(
     async (payload: RosterDragPayload, cell?: MapCell) => {
-      if (!open) return;
+      if (!open || payload.kind === 'heroes') return;
       const { columns, rows } = mapCells(open, open.grid);
       const size = payload.kind === 'prop' ? Math.min(payload.size ?? 1, columns, rows) : 1;
       const anchor = cell ?? open.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
@@ -208,16 +209,116 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     [open, party.id, store],
   );
 
+  const moveHeroesToMap = useCallback(
+    async (heroIds: string[], targetMapId: string, cell?: MapCell) => {
+      if (!maps || heroIds.length === 0) return;
+      const target = maps.find((m) => m.id === targetMapId);
+      if (!target) return;
+      const { columns, rows } = mapCells(target, target.grid);
+      const anchor = cell ?? target.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
+
+      const toTransfer: string[] = [];
+      const toPlace: string[] = [];
+      const toMoveHere: string[] = [];
+      for (const hid of heroIds) {
+        const found = maps.flatMap((m) => m.tokens.map((t) => ({ mapId: m.id, token: t }))).find(
+          (entry) => entry.token.kind === 'hero' && entry.token.heroId === hid,
+        );
+        if (!found) {
+          toPlace.push(hid);
+        } else if (found.mapId === targetMapId) {
+          if (cell) toMoveHere.push(found.token.id);
+        } else {
+          toTransfer.push(found.token.id);
+        }
+      }
+
+      if (toTransfer.length > 0) {
+        await store.transferTokens(party.id, toTransfer, targetMapId);
+      }
+      for (let i = 0; i < toMoveHere.length; i++) {
+        const x = Math.max(0, Math.min(columns - 1, anchor.x + (i % 3)));
+        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(i / 3)));
+        await store.moveToken(party.id, targetMapId, toMoveHere[i]!, { x, y }, [{ x, y }]);
+      }
+      for (let i = 0; i < toPlace.length; i++) {
+        const offset = toMoveHere.length + i;
+        const x = Math.max(0, Math.min(columns - 1, anchor.x + (offset % 3)));
+        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(offset / 3)));
+        await store.placeToken(party.id, targetMapId, { kind: 'hero', heroId: toPlace[i]!, x, y });
+      }
+
+      const movedCount = toTransfer.length + toPlace.length + toMoveHere.length;
+      if (movedCount > 0 && !cell) {
+        toast.success(
+          movedCount === 1
+            ? `Фишка перенесена на «${target.name}»`
+            : `Перенесено героев: ${movedCount} → «${target.name}»`,
+        );
+      }
+    },
+    [maps, party.id, store],
+  );
+
   const onDropItem = useCallback(
     (raw: string, cell: MapCell) => {
       try {
         const payload = JSON.parse(raw) as RosterDragPayload;
+        if (payload.kind === 'heroes') {
+          if (open) {
+            void moveHeroesToMap(payload.heroIds, open.id, cell);
+            setPickedHeroes([]);
+          }
+          return;
+        }
         void placeAt(payload, cell);
       } catch {
         // Ignore unrelated drags.
       }
     },
-    [placeAt],
+    [moveHeroesToMap, open, placeAt],
+  );
+
+  const onDropOnShelf = useCallback(
+    (raw: string, targetMapId: string) => {
+      try {
+        const payload = JSON.parse(raw) as RosterDragPayload;
+        if (payload.kind === 'heroes') {
+          void moveHeroesToMap(payload.heroIds, targetMapId);
+          setPickedHeroes([]);
+          return;
+        }
+        if (payload.kind === 'hero') {
+          void moveHeroesToMap([payload.heroId], targetMapId);
+          setPickedHeroes((prev) => prev.filter((id) => id !== payload.heroId));
+          return;
+        }
+        if (payload.kind === 'npc' && maps) {
+          const target = maps.find((m) => m.id === targetMapId);
+          if (!target) return;
+          const existing = maps
+            .flatMap((m) => m.tokens.map((t) => ({ mapId: m.id, token: t })))
+            .find((e) => e.token.kind === 'npc' && e.token.npcId === payload.npcId);
+          if (existing && existing.mapId !== targetMapId) {
+            void store.transferTokens(party.id, [existing.token.id], targetMapId).then(() => {
+              toast.success(`Фишка перенесена на «${target.name}»`);
+            });
+          } else if (!existing) {
+            const { columns, rows } = mapCells(target, target.grid);
+            const anchor = target.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
+            void store.placeToken(party.id, targetMapId, {
+              kind: 'npc',
+              npcId: payload.npcId,
+              x: Math.max(0, Math.min(columns - 1, anchor.x)),
+              y: Math.max(0, Math.min(rows - 1, anchor.y)),
+            });
+          }
+        }
+      } catch {
+        // Ignore unrelated drags.
+      }
+    },
+    [maps, moveHeroesToMap, party.id, store],
   );
 
   const onTransfer = useCallback(
@@ -367,6 +468,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             openId={open!.id}
             dropId={dropMapId}
             onOpen={setOpenId}
+            onDragHover={setDropMapId}
+            onDropPayload={onDropOnShelf}
             onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
           />
           <MapCanvas
@@ -475,37 +578,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   party={party}
                   maps={maps}
                   openMap={open!}
+                  pickedHeroes={pickedHeroes}
+                  onPickedHeroesChange={setPickedHeroes}
                   onPlace={(payload) => void placeAt(payload)}
                   onRemoveToken={(tokenId) => {
                     void store.removeToken(party.id, tokenId);
                     setSelectedIds((prev) => prev.filter((id) => id !== tokenId));
                   }}
                   onToggleHidden={(tokenId, hidden) => void store.updateToken(party.id, tokenId, { hidden })}
-                  onMoveHeroesToMap={async (heroIds, targetMapId) => {
-                    const target = maps.find((m) => m.id === targetMapId);
-                    if (!target) return;
-                    const existingTokenIds: string[] = [];
-                    const unplacedHeroIds: string[] = [];
-                    for (const hid of heroIds) {
-                      const tok = maps.flatMap((m) => m.tokens).find((t) => t.kind === 'hero' && t.heroId === hid);
-                      if (tok) existingTokenIds.push(tok.id);
-                      else unplacedHeroIds.push(hid);
-                    }
-                    if (existingTokenIds.length > 0) {
-                      await store.transferTokens(party.id, existingTokenIds, targetMapId);
-                    }
-                    if (unplacedHeroIds.length > 0) {
-                      const { columns, rows } = mapCells(target, target.grid);
-                      const anchor = target.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
-                      for (let i = 0; i < unplacedHeroIds.length; i++) {
-                        const x = Math.max(0, Math.min(columns - 1, anchor.x + (i % 3)));
-                        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(i / 3)));
-                        await store.placeToken(party.id, targetMapId, { kind: 'hero', heroId: unplacedHeroIds[i]!, x, y });
-                      }
-                    }
-                    setOpenId(targetMapId);
-                    toast.success(`Перенесено героев: ${heroIds.length} → «${target.name}»`);
-                  }}
                   onFocusToken={(mapId, tokenId) => {
                     if (mapId !== open!.id) setOpenId(mapId);
                     setSelectedIds([tokenId]);

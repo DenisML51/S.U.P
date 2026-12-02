@@ -137,9 +137,10 @@ export function shelfSummary(map: PartyMapDto, party: PartyDto): Pick<ShelfMap, 
   return { heroes, others };
 }
 
-/** Drag payload serialized into `dataTransfer` when dragging from the master's roster panel onto the board. */
+/** Drag payload serialized into `dataTransfer` when dragging from the master's roster panel onto the board or shelf. */
 export type RosterDragPayload =
   | { kind: 'hero'; heroId: string }
+  | { kind: 'heroes'; heroIds: string[] }
   | { kind: 'npc'; npcId: string }
   | { kind: 'prop'; label: string; icon: GameIconId; size?: number };
 

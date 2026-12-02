@@ -1,6 +1,7 @@
 import React from 'react';
 import { GameIcon } from '../../ui/GameIcon';
 import { cx } from '../../ui/primitives';
+import { ROSTER_DRAG_MIME } from './tokenView';
 
 export interface ShelfMap {
   id: string;
@@ -24,9 +25,11 @@ export const MapShelf: React.FC<{
   /** The map whose picture a dragged token is over. */
   dropId?: string | null;
   onOpen: (id: string) => void;
+  onDragHover?: (mapId: string | null) => void;
+  onDropPayload?: (raw: string, mapId: string) => void;
   onAdd?: () => void;
   className?: string;
-}> = ({ maps, openId, dropId, onOpen, onAdd, className }) => (
+}> = ({ maps, openId, dropId, onOpen, onDragHover, onDropPayload, onAdd, className }) => (
   <nav className={cx('ui-shelf', className)} aria-label="Карты стола">
     <header className="ui-shelf__head">
       <span className="ui-shelf__title">Карты</span>
@@ -44,6 +47,33 @@ export const MapShelf: React.FC<{
             aria-current={map.id === openId ? 'true' : undefined}
             data-drop={dropId === map.id ? '' : undefined}
             onClick={() => onOpen(map.id)}
+            onDragOver={
+              onDropPayload
+                ? (e) => {
+                    if (!e.dataTransfer.types.includes(ROSTER_DRAG_MIME)) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    onDragHover?.(map.id);
+                  }
+                : undefined
+            }
+            onDragLeave={
+              onDropPayload
+                ? (e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onDragHover?.(null);
+                  }
+                : undefined
+            }
+            onDrop={
+              onDropPayload
+                ? (e) => {
+                    e.preventDefault();
+                    onDragHover?.(null);
+                    const raw = e.dataTransfer.getData(ROSTER_DRAG_MIME);
+                    if (raw) onDropPayload(raw, map.id);
+                  }
+                : undefined
+            }
           >
             <span className="ui-shelf__thumb">
               {map.thumb}

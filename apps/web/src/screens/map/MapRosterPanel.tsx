@@ -17,38 +17,38 @@ const PROP_PRESETS: { label: string; icon: GameIconId; size?: number }[] = [
 
 const startDrag = (payload: RosterDragPayload) => (event: React.DragEvent) => {
   event.dataTransfer.setData(ROSTER_DRAG_MIME, JSON.stringify(payload));
-  event.dataTransfer.effectAllowed = 'copy';
+  event.dataTransfer.effectAllowed = 'copyMove';
 };
 
 /**
- * The master's roster beside the map: Party heroes (with Shift+click multi-select for batch
- * transfer to another map), Hostile & Friendly NPCs (with quick hide/reveal and lift off map)
- * and Props.
+ * The master's roster beside the map: Party heroes (with Shift+click multi-select to drag a group
+ * onto any map thumbnail or onto the board), Hostile & Friendly NPCs (with quick hide/reveal and
+ * lift off map) and Props.
  */
 export const MapRosterPanel: React.FC<{
   party: PartyDto;
   maps: PartyMapDto[];
   openMap: PartyMapDto;
+  pickedHeroes: string[];
+  onPickedHeroesChange: (ids: string[]) => void;
   onPlace: (payload: RosterDragPayload) => void;
   onRemoveToken: (tokenId: string) => void;
   onToggleHidden: (tokenId: string, hidden: boolean) => void;
-  onMoveHeroesToMap: (heroIds: string[], targetMapId: string) => void;
   onFocusToken: (mapId: string, tokenId: string) => void;
   onCreateNpc: (disposition: 'hostile' | 'friendly') => void;
 }> = ({
   party,
   maps,
   openMap,
+  pickedHeroes,
+  onPickedHeroesChange,
   onPlace,
   onRemoveToken,
   onToggleHidden,
-  onMoveHeroesToMap,
   onFocusToken,
   onCreateNpc,
 }) => {
   const [propName, setPropName] = useState('');
-  const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
-  const [targetMapId, setTargetMapId] = useState<string>('');
 
   const heroToken = new Map<string, { map: PartyMapDto; token: MapTokenDto }>();
   const npcToken = new Map<string, { map: PartyMapDto; token: MapTokenDto }>();
@@ -64,12 +64,13 @@ export const MapRosterPanel: React.FC<{
   const allies = npcs.filter((n) => n.disposition === 'friendly');
 
   const toggleHeroPick = (heroId: string, shift: boolean) => {
-    setPickedHeroes((prev) => {
-      if (shift || prev.length > 0) {
-        return prev.includes(heroId) ? prev.filter((id) => id !== heroId) : [...prev, heroId];
-      }
-      return prev;
-    });
+    if (shift || pickedHeroes.length > 0) {
+      onPickedHeroesChange(
+        pickedHeroes.includes(heroId)
+          ? pickedHeroes.filter((id) => id !== heroId)
+          : [...pickedHeroes, heroId],
+      );
+    }
   };
 
   const renderPlaceBadge = (where: { map: PartyMapDto; token: MapTokenDto } | undefined) => {
@@ -156,12 +157,10 @@ export const MapRosterPanel: React.FC<{
     );
   };
 
-  const chosenMapId = maps.some((m) => m.id === targetMapId) ? targetMapId : (maps[0]?.id ?? '');
-
   return (
     <div className="flex flex-col gap-5">
       <p className="text-xs text-ink-faint">
-        Перетащите фишку на клетку или нажмите «+». Shift+клик по героям — выбрать группу для переноса.
+        Перетащите фишку на карту или на миниатюру локации слева. Shift+клик по героям — выбрать группу для переноса.
       </p>
 
       {/* Party heroes */}
@@ -169,43 +168,15 @@ export const MapRosterPanel: React.FC<{
         <div className="flex items-center justify-between gap-2">
           <SectionTitle>Отряд ({party.heroes.length})</SectionTitle>
           {pickedHeroes.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setPickedHeroes([])}>
+            <Button size="sm" variant="ghost" onClick={() => onPickedHeroesChange([])}>
               Сбросить ({pickedHeroes.length})
             </Button>
           )}
         </div>
 
-        {pickedHeroes.length > 0 && maps.length > 0 && (
-          <div className="flex flex-col gap-2 rounded border border-frame-bright/60 bg-frame/10 p-2.5">
-            <div className="text-xs font-medium text-ink">
-              Выбрано героев: {pickedHeroes.length}
-            </div>
-            <div className="flex gap-1.5">
-              <select
-                value={chosenMapId}
-                onChange={(e) => setTargetMapId(e.target.value)}
-                className="ui-input min-w-0 flex-1 py-1 text-xs"
-                aria-label="Целевая карта"
-              >
-                {maps.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={!chosenMapId}
-                onClick={() => {
-                  if (!chosenMapId) return;
-                  onMoveHeroesToMap(pickedHeroes, chosenMapId);
-                  setPickedHeroes([]);
-                }}
-              >
-                Перенести
-              </Button>
-            </div>
+        {pickedHeroes.length > 0 && (
+          <div className="rounded border border-frame-bright/60 bg-frame/10 px-2.5 py-2 text-xs text-ink">
+            Выбрано героев: {pickedHeroes.length} — перетащите на карту слева или на поле.
           </div>
         )}
 
@@ -215,13 +186,17 @@ export const MapRosterPanel: React.FC<{
           <ul className="flex flex-col gap-1.5">
             {party.heroes.map((hero) => {
               const where = heroToken.get(hero.id);
-              const payload: RosterDragPayload = { kind: 'hero', heroId: hero.id };
               const picked = pickedHeroes.includes(hero.id);
+              const payload: RosterDragPayload = { kind: 'hero', heroId: hero.id };
+              const dragPayload: RosterDragPayload =
+                picked && pickedHeroes.length > 1
+                  ? { kind: 'heroes', heroIds: pickedHeroes }
+                  : payload;
               return (
                 <li
                   key={hero.id}
                   draggable
-                  onDragStart={startDrag(payload)}
+                  onDragStart={startDrag(dragPayload)}
                   onClick={(e) => {
                     if (e.shiftKey || pickedHeroes.length > 0) {
                       e.preventDefault();
