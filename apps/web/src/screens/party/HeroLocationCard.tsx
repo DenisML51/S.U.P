@@ -20,7 +20,9 @@ export const HeroLocationCard: React.FC<{
   map: PartyMapDto;
   userId: string | undefined;
   onOpenMap: () => void;
-}> = ({ party, hero, map, userId, onOpenMap }) => {
+  /** Optional custom map artwork when `map.imageAssetId` is absent (e.g. dev showcase). */
+  fallbackBackground?: React.ReactNode;
+}> = ({ party, hero, map, userId, onOpenMap, fallbackBackground }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 380, height: 200 });
 
@@ -114,6 +116,8 @@ export const HeroLocationCard: React.FC<{
                 draggable={false}
                 className="block max-w-none"
               />
+            ) : fallbackBackground ? (
+              fallbackBackground
             ) : (
               <div style={{ width: map.width, height: map.height }} className="bg-inset" />
             )}

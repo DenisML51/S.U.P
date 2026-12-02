@@ -2,15 +2,18 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { canStand, cellsForSpeed, footprintInside, type Cell } from '@itd/game-logic';
 import { MAP_LIMITS, type Setting } from '@itd/schema';
 import { SETTING_LIST } from '../ui/theme/settings';
+import { SettingBackdrop } from '../ui/SettingBackdrop';
 import { SettingScope, useDocumentSetting } from '../ui/theme/SettingScope';
 import { Segmented, Switch } from '../ui/forms';
 import { Button, Panel, SectionTitle } from '../ui/primitives';
+import { HeroLocationCard } from '../screens/party/HeroLocationCard';
 import { MapBoard, type BoardMark, type BoardPing, type BoardToken, type GridSettings } from '../screens/map/MapBoard';
 import { MapShelf } from '../screens/map/MapShelf';
 import { MapToken, type TokenViewer } from '../screens/map/MapToken';
 import { LocationTitle } from '../screens/map/LocationTitle';
 import { GridSettingsForm } from '../screens/map/GridSettingsForm';
 import { DungeonSketch, SKETCH } from './DungeonSketch';
+import { KIT_HERO, KIT_LOCATION_MAP, KIT_USER_ID, makeKitParty } from './sampleLocation';
 
 const MAX_MAP_SIDE = MAP_LIMITS.maxSide;
 
@@ -134,6 +137,7 @@ export const MapKit: React.FC = () => {
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
   const [inCombat, setInCombat] = useState(false);
   const [moved, setMoved] = useState(0);
+  const [dashed, setDashed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -219,7 +223,8 @@ export const MapKit: React.FC = () => {
     img.src = url;
   };
 
-  const speed = 30;
+  const baseSpeed = 30;
+  const speed = dashed ? baseSpeed * 2 : baseSpeed;
   const speedLeft = (id: string) => (viewer === 'player' && inCombat && id === 'kyle' ? speed - moved : undefined);
   const columns = Math.floor((map.width - map.grid.offsetX) / map.grid.cell);
   const rows = Math.floor((map.height - map.grid.offsetY) / map.grid.cell);
@@ -234,7 +239,7 @@ export const MapKit: React.FC = () => {
 
   return (
     <SettingScope setting={setting} className="min-h-screen bg-bg">
-      <header className="ui-service flex flex-wrap items-center gap-6 border-b border-line px-6 py-3">
+      <header className="ui-service sticky top-0 z-40 flex flex-wrap items-center gap-6 border-b border-line bg-bg/95 px-6 py-3 backdrop-blur-sm">
         <span className="text-sm text-ink-muted">Витрина: карты стола</span>
         <Segmented
           label="Сеттинг"
@@ -248,6 +253,7 @@ export const MapKit: React.FC = () => {
           onChange={(next) => {
             setViewer(next);
             setMoved(0);
+            setDashed(false);
           }}
           options={[
             { value: 'master', label: 'Мастер' },
@@ -259,6 +265,7 @@ export const MapKit: React.FC = () => {
           onChange={(on) => {
             setInCombat(on);
             setMoved(0);
+            setDashed(false);
           }}
           label="Идёт бой"
           hint="Игрок ходит только в свой ход, скорость 30 фт"
@@ -284,7 +291,8 @@ export const MapKit: React.FC = () => {
             onAdd={() => {}}
           />
         )}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-0 flex-1 overflow-hidden">
+          <SettingBackdrop setting={setting} strength={0.85} frame={false} />
           <MapBoard
             key={openId}
             width={map.width}
@@ -309,8 +317,20 @@ export const MapKit: React.FC = () => {
               </Button>
             )}
             {viewer === 'player' && inCombat && (
-              <span className="ui-board__speed">
-                Скорость: {Math.max(0, speed - moved)} / {speed} фт · {cellsForSpeed(speed - moved, map.grid.feetPerCell)} кл.
+              <span className="ui-board__speed flex items-center gap-2">
+                <span>
+                  Скорость: {Math.max(0, speed - moved)} / {speed} фт · {cellsForSpeed(speed - moved, map.grid.feetPerCell)} кл.
+                  {dashed ? ' · Рывок' : ''}
+                </span>
+                {!dashed && (
+                  <button
+                    type="button"
+                    onClick={() => setDashed(true)}
+                    className="rounded bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink transition hover:brightness-110"
+                  >
+                    Рывок ×2
+                  </button>
+                )}
               </span>
             )}
           </div>
@@ -372,6 +392,32 @@ export const MapKit: React.FC = () => {
           </div>
         </section>
       )}
+
+      <section className="flex flex-col gap-6 px-10 pb-12 pt-4">
+        <SectionTitle>Карточка локации игрока на столе партии — все миры</SectionTitle>
+        <div className="grid grid-cols-2 gap-6 max-lg:grid-cols-1">
+          {SETTING_LIST.map((s) => (
+            <SettingScope key={s.id} setting={s.id} className="relative overflow-hidden rounded border border-line/40 p-5">
+              <SettingBackdrop setting={s.id} strength={0.65} frame={false} />
+              <div className="relative z-10 flex flex-col gap-3">
+                <span className="text-[11px] uppercase tracking-[0.2em] text-ink-faint">{s.label}</span>
+                <HeroLocationCard
+                  party={makeKitParty(s.id)}
+                  hero={KIT_HERO}
+                  map={KIT_LOCATION_MAP}
+                  userId={KIT_USER_ID}
+                  fallbackBackground={<DungeonSketch />}
+                  onOpenMap={() => {
+                    choose(s.id);
+                    setOpenId('crypt');
+                    setViewer('player');
+                  }}
+                />
+              </div>
+            </SettingScope>
+          ))}
+        </div>
+      </section>
 
       <section className="flex flex-col gap-6 px-10 pb-16 pt-4">
         <SectionTitle>Фишки во всех мирах</SectionTitle>

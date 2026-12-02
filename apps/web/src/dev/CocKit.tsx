@@ -211,7 +211,7 @@ export const CocKit: React.FC = () => {
   return (
     <SettingScope setting={setting} className="min-h-screen bg-bg">
       <CocSheetProvider character={character} update={update} renderRoll={renderRoll}>
-        <header className="ui-service flex flex-wrap items-center gap-6 border-b border-line px-6 py-3">
+        <header className="ui-service sticky top-0 z-40 flex flex-wrap items-center gap-6 border-b border-line bg-bg/95 px-6 py-3 backdrop-blur-sm">
           <span className="text-sm text-ink-muted">Витрина: Зов Ктулху</span>
           <Segmented
             label="Сеттинг"

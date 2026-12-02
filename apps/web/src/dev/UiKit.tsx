@@ -19,6 +19,9 @@ import { DieGlyph } from '../ui/RollingDie';
 import { CheckPanel } from '../ui/CheckPanel';
 import { LevelUpBurst } from '../ui/LevelUpBurst';
 import { InitiativePlate } from '../screens/party/InitiativeDialog';
+import { HeroLocationCard } from '../screens/party/HeroLocationCard';
+import { DungeonSketch } from './DungeonSketch';
+import { KIT_HERO, KIT_LOCATION_MAP, KIT_USER_ID, makeKitParty } from './sampleLocation';
 import type { LevelUpMoment } from '../store/useMomentStore';
 import {
   IconArmor,
@@ -903,6 +906,72 @@ const ComponentsSample: React.FC<{ setting: Setting }> = ({ setting }) => {
           </button>
         </div>
       </Board>
+
+      <Board title="Карточка локации игрока (стол партии)" className="col-span-2">
+        <HeroLocationCard
+          party={makeKitParty(setting)}
+          hero={KIT_HERO}
+          map={KIT_LOCATION_MAP}
+          userId={KIT_USER_ID}
+          fallbackBackground={<DungeonSketch />}
+          onOpenMap={() => toast('Открывается карта «Склеп под часовней»')}
+        />
+      </Board>
+
+      <Board title="Особенности с иконками и Рывок">
+        <NewFeaturesSample />
+      </Board>
+    </div>
+  );
+};
+
+const SAMPLE_TRAITS = [
+  { id: 't1', name: 'Божественное чувство', source: 'Паладин', icon: 'sun', color: '#d4a94e' },
+  { id: 't2', name: 'Тёмное зрение', source: 'Раса', icon: 'cat', color: '#6b8fd4' },
+  { id: 't3', name: 'Второе дыхание', source: 'Умение', icon: 'heart-plus', color: '#6aa86e' },
+];
+
+const NewFeaturesSample: React.FC = () => {
+  const [dashed, setDashed] = useState(false);
+  const speed = dashed ? 60 : 30;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        {SAMPLE_TRAITS.map((trait) => (
+          <div
+            key={trait.id}
+            className="flex items-center gap-3 rounded border border-line/60 bg-inset/50 px-3 py-2"
+          >
+            <span
+              className="ui-hud-slot ui-hud-slot--tile shrink-0"
+              data-kind="ability"
+              style={tileStyle(trait.color)}
+            >
+              <GameIcon name={trait.icon} kind="ability" size={24} className="ui-hud-slot__icon" />
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-medium text-ink">{trait.name}</div>
+              <div className="text-[11px] text-ink-faint">{trait.source}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-line/60 pt-3">
+        <button
+          type="button"
+          onClick={() => setDashed((d) => !d)}
+          className="flex flex-col text-left transition hover:opacity-80"
+          title="Нажмите для «Рывка»"
+        >
+          <span className="text-[10px] uppercase tracking-[0.18em] text-ink-faint">Скорость (клик → Рывок)</span>
+          <span className="ui-numeric text-lg text-ink">
+            {speed} фт {dashed && <span className="text-xs text-frame-bright">· Рывок ×2</span>}
+          </span>
+        </button>
+        <Button size="sm" variant={dashed ? 'secondary' : 'primary'} onClick={() => setDashed((d) => !d)}>
+          {dashed ? 'Сбросить' : 'Рывок ×2'}
+        </Button>
+      </div>
     </div>
   );
 };
@@ -1036,7 +1105,7 @@ export const UiKit = () => {
 
   return (
     <SettingScope setting={setting} className="min-h-screen bg-bg">
-      <header className="ui-service flex items-center gap-6 border-b border-line px-6 py-3">
+      <header className="ui-service sticky top-0 z-40 flex items-center gap-6 border-b border-line bg-bg/95 px-6 py-3 backdrop-blur-sm">
         <span className="text-sm text-ink-muted">Витрина дизайна</span>
         <Segmented label="Сеттинг" value={setting} onChange={choose} options={SETTING_LIST.map((s) => ({ value: s.id, label: s.label }))} />
         <span className="ml-auto">
