@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { canStand, cellSteps, footprintInside, straightPath, turnSpeedFeet } from '@itd/game-logic';
 import {
   DEFAULT_MAP_GRID,
@@ -10,19 +11,25 @@ import {
   migrateCharacter,
   type CreateMapRequestSchema,
   type CreateMarkRequestSchema,
+  type CreateTriggerRequestSchema,
   type MapCell,
   type MapGrid,
   type MapMarkDto,
   type MapTokenDto,
   type MapTokenNpcView,
+  type MapTriggerDto,
   type MoveTokenRequestSchema,
   type PartyMapDto,
   type PingMapRequestSchema,
   type PlaceTokenRequestSchema,
+  type ShowMapTitleRequestSchema,
+  type TableRollCallDto,
   type TransferTokensRequestSchema,
   type UpdateMapRequestSchema,
   type UpdateMarkRequestSchema,
   type UpdateTokenRequestSchema,
+  type UpdateTriggerRequestSchema,
+  type WsServerMessage,
 } from '@itd/schema';
 import { and, asc, count, eq, inArray, max } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -32,6 +39,7 @@ import {
   characters,
   mapMarks,
   mapTokens,
+  mapTriggers,
   parties,
   partyCombatants,
   partyCombats,
@@ -42,6 +50,7 @@ import {
   users,
   type MapMarkRow,
   type MapTokenRow,
+  type MapTriggerRow,
   type PartyMapRow,
 } from '../../db/schema';
 import { conflictError, forbidden, notFound, validationError } from '../../lib/errors';
@@ -56,11 +65,15 @@ type TransferTokens = z.output<typeof TransferTokensRequestSchema>;
 type CreateMark = z.output<typeof CreateMarkRequestSchema>;
 type UpdateMark = z.output<typeof UpdateMarkRequestSchema>;
 type PingMap = z.output<typeof PingMapRequestSchema>;
+type ShowMapTitle = z.output<typeof ShowMapTitleRequestSchema>;
+type CreateTrigger = z.output<typeof CreateTriggerRequestSchema>;
+type UpdateTrigger = z.output<typeof UpdateTriggerRequestSchema>;
 
 const MAPS_EVENT = { event: 'party.maps' } as const;
 const mapNotFound = () => notFound('Карта не найдена');
 const tokenNotFound = () => notFound('Фишка не найдена');
 const markNotFound = () => notFound('Пометка не найдена');
+const triggerNotFound = () => notFound('Триггер не найден');
 
 const MARK_DATA_SCHEMAS = {
   icon: IconMarkDataSchema,
@@ -101,7 +114,28 @@ export function tokenDto(row: MapTokenRow, npc?: MapTokenNpcView): MapTokenDto {
   };
 }
 
-export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = [], marks: MapMarkDto[] = []): PartyMapDto {
+export function triggerDto(row: MapTriggerRow): MapTriggerDto {
+  return {
+    id: row.id,
+    mapId: row.mapId,
+    name: row.name,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    actions: row.actions,
+    repeat: row.repeat,
+    firedFor: row.firedFor,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function mapDto(
+  row: PartyMapRow,
+  tokens: MapTokenDto[] = [],
+  marks: MapMarkDto[] = [],
+  triggers: MapTriggerDto[] = [],
+): PartyMapDto {
   return {
     id: row.id,
     name: row.name,
@@ -114,6 +148,7 @@ export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = [], marks: MapM
     position: row.position,
     tokens,
     marks,
+    triggers,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -225,6 +260,11 @@ export class MapsService {
     );
 
     if (seat.role === 'master') {
+      const triggerRows = await this.db
+        .select()
+        .from(mapTriggers)
+        .where(eq(mapTriggers.partyId, partyId))
+        .orderBy(asc(mapTriggers.createdAt));
       const tokensByMap = new Map<string, MapTokenDto[]>();
       for (const row of tokenRows) {
         const list = tokensByMap.get(row.mapId) ?? [];
@@ -237,7 +277,15 @@ export class MapsService {
         list.push(markDto(row));
         marksByMap.set(row.mapId, list);
       }
-      return mapRows.map((row) => mapDto(row, tokensByMap.get(row.id) ?? [], marksByMap.get(row.id) ?? []));
+      const triggersByMap = new Map<string, MapTriggerDto[]>();
+      for (const row of triggerRows) {
+        const list = triggersByMap.get(row.mapId) ?? [];
+        list.push(triggerDto(row));
+        triggersByMap.set(row.mapId, list);
+      }
+      return mapRows.map((row) =>
+        mapDto(row, tokensByMap.get(row.id) ?? [], marksByMap.get(row.id) ?? [], triggersByMap.get(row.id) ?? []),
+      );
     }
 
     // Player view: only the map(s) where the player's own visible hero stands, with hidden tokens & marks omitted.
@@ -438,7 +486,31 @@ export class MapsService {
             .returning();
           copiedMarks.push(markDto(inserted!));
         }
-        return mapDto(copy!, copiedTokens, copiedMarks);
+        const sourceTriggers = await tx
+          .select()
+          .from(mapTriggers)
+          .where(eq(mapTriggers.mapId, mapId))
+          .orderBy(asc(mapTriggers.createdAt));
+        const copiedTriggers: MapTriggerDto[] = [];
+        for (const trig of sourceTriggers) {
+          const [inserted] = await tx
+            .insert(mapTriggers)
+            .values({
+              mapId: copy!.id,
+              partyId,
+              name: trig.name,
+              x: trig.x,
+              y: trig.y,
+              width: trig.width,
+              height: trig.height,
+              actions: trig.actions,
+              repeat: trig.repeat,
+              firedFor: [],
+            })
+            .returning();
+          copiedTriggers.push(triggerDto(inserted!));
+        }
+        return mapDto(copy!, copiedTokens, copiedMarks, copiedTriggers);
       },
       MAPS_EVENT,
     );
@@ -619,7 +691,7 @@ export class MapsService {
    * their own visible hero, onto free cells, and during a fight only on their own turn.
    */
   async moveToken(userId: string, partyId: string, tokenId: string, input: MoveToken): Promise<MapTokenDto> {
-    const { dto, audience, path, combatUpdated } = await this.access.change(
+    const { dto, audience, allMembers, path, combatUpdated, mapsChanged, transferred, triggerEvents } = await this.access.change(
       userId,
       partyId,
       'member',
@@ -694,7 +766,7 @@ export class MapsService {
             throw conflictError('Клетка занята');
         }
 
-        const [updated] = await tx
+        let [updated] = await tx
           .update(mapTokens)
           .set({ x: input.x, y: input.y })
           .where(eq(mapTokens.id, tokenId))
@@ -707,21 +779,168 @@ export class MapsService {
         const notify = isSecret
           ? members.filter((m) => m.role === 'master').map((m) => m.userId)
           : members.map((m) => m.userId);
-        return { dto: tokenDto(updated!), audience: notify, path: walk, combatUpdated };
+
+        const triggerEvents: { audience: string[]; event: WsServerMessage }[] = [];
+        let mapsChanged = false;
+        let transferred = false;
+
+        // Triggers fire ONLY when a player walks their own hero into a trigger region (never on master moves).
+        if (role !== 'master' && token.kind === 'hero' && token.heroId && heroRow) {
+          const heroId = token.heroId;
+          const triggers = await tx
+            .select()
+            .from(mapTriggers)
+            .where(eq(mapTriggers.mapId, token.mapId))
+            .orderBy(asc(mapTriggers.createdAt));
+
+          const hit = triggers.filter(
+            (trig) =>
+              input.x < trig.x + trig.width &&
+              input.x + token.size > trig.x &&
+              input.y < trig.y + trig.height &&
+              input.y + token.size > trig.y &&
+              (trig.repeat || !trig.firedFor.includes(heroId)),
+          );
+
+          if (hit.length > 0) {
+            const [heroChar] = await tx
+              .select({ name: characters.name })
+              .from(characters)
+              .where(and(eq(characters.userId, heroRow.userId), eq(characters.id, heroRow.characterId)));
+            const heroName = heroChar?.name ?? '';
+            const masterMember = members.find((m) => m.role === 'master');
+            const [masterUser] = masterMember
+              ? await tx.select({ displayName: users.displayName }).from(users).where(eq(users.id, masterMember.userId))
+              : [];
+            const masterName = masterUser?.displayName ?? '';
+
+            for (const trig of hit) {
+              if (!trig.repeat) {
+                await tx
+                  .update(mapTriggers)
+                  .set({ firedFor: [...trig.firedFor, heroId] })
+                  .where(eq(mapTriggers.id, trig.id));
+                mapsChanged = true;
+              }
+              for (const action of trig.actions) {
+                if (action.kind === 'title') {
+                  triggerEvents.push({
+                    audience: [heroRow.userId],
+                    event: {
+                      type: 'map.title',
+                      partyId,
+                      mapId: token.mapId,
+                      title: action.title,
+                      subtitle: action.subtitle,
+                    },
+                  });
+                } else if (action.kind === 'text') {
+                  triggerEvents.push({
+                    audience: [heroRow.userId],
+                    event: {
+                      type: 'map.triggerText',
+                      partyId,
+                      mapId: token.mapId,
+                      triggerName: trig.name,
+                      title: action.title || trig.name,
+                      body: action.body,
+                    },
+                  });
+                } else if (action.kind === 'roll') {
+                  const call: TableRollCallDto = {
+                    id: randomUUID(),
+                    heroId,
+                    characterId: heroRow.characterId,
+                    heroName,
+                    kind: action.rollKind,
+                    key: action.key,
+                    title: action.title || trig.name,
+                    target: action.target,
+                    mode: action.mode,
+                    masterName,
+                    createdAt: new Date().toISOString(),
+                  };
+                  triggerEvents.push({
+                    audience: [heroRow.userId],
+                    event: { type: 'party.rollCall', partyId, call },
+                  });
+                } else if (action.kind === 'transfer' && !transferred) {
+                  const [targetMap] = await tx
+                    .select()
+                    .from(partyMaps)
+                    .where(and(eq(partyMaps.id, action.targetMapId), eq(partyMaps.partyId, partyId)));
+                  if (!targetMap) continue;
+                  if (action.confirm) {
+                    if (masterMember) {
+                      triggerEvents.push({
+                        audience: [masterMember.userId],
+                        event: {
+                          type: 'map.triggerTransfer',
+                          partyId,
+                          id: randomUUID(),
+                          mapId: token.mapId,
+                          targetMapId: targetMap.id,
+                          targetMapName: targetMap.name,
+                          triggerName: trig.name,
+                          tokenId: token.id,
+                          heroId,
+                          heroName,
+                        },
+                      });
+                    }
+                  } else {
+                    const { columns: tCols, rows: tRows } = mapCells(targetMap, targetMap.grid);
+                    const anchor = targetMap.entry ?? { x: Math.floor(tCols / 2), y: Math.floor(tRows / 2) };
+                    const placed = clampToGrid(anchor.x, anchor.y, token.size, tCols, tRows);
+                    const [movedRow] = await tx
+                      .update(mapTokens)
+                      .set({ mapId: targetMap.id, x: placed.x, y: placed.y, size: placed.size })
+                      .where(eq(mapTokens.id, token.id))
+                      .returning();
+                    updated = movedRow!;
+                    transferred = true;
+                    mapsChanged = true;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        return {
+          dto: tokenDto(updated!),
+          audience: notify,
+          allMembers: members.map((m) => m.userId),
+          path: walk,
+          combatUpdated,
+          mapsChanged,
+          transferred,
+          triggerEvents,
+        };
       },
       { event: 'none' },
     );
 
-    this.access.publish(audience, {
-      type: 'map.token',
-      partyId,
-      mapId: dto.mapId,
-      tokenId: dto.id,
-      x: dto.x,
-      y: dto.y,
-      path,
-    });
+    if (transferred) {
+      this.access.publish(allMembers, { type: 'party.maps', partyId });
+    } else {
+      this.access.publish(audience, {
+        type: 'map.token',
+        partyId,
+        mapId: dto.mapId,
+        tokenId: dto.id,
+        x: dto.x,
+        y: dto.y,
+        path,
+      });
+      if (mapsChanged) {
+        this.access.publish(allMembers, { type: 'party.maps', partyId });
+      }
+    }
     if (combatUpdated) this.access.announce(partyId, audience);
+    for (const item of triggerEvents) {
+      this.access.publish(item.audience, item.event);
+    }
     return dto;
   }
 
@@ -920,6 +1139,137 @@ export class MapsService {
         y: Math.round(input.y),
         by: seat.role === 'master' ? 'Мастер' : seat.displayName,
       },
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Titles & Triggers (M5)
+  // -------------------------------------------------------------------------------------------
+
+  /** Broadcasts the location title to everyone currently watching this map (master + players with a hero on it). */
+  async showTitle(userId: string, partyId: string, mapId: string, input: ShowMapTitle): Promise<void> {
+    const [seat] = await this.db
+      .select({ role: partyMembers.role, sessionStartedAt: parties.sessionStartedAt })
+      .from(partyMembers)
+      .innerJoin(parties, eq(parties.id, partyMembers.partyId))
+      .where(and(eq(partyMembers.partyId, partyId), eq(partyMembers.userId, userId)));
+    if (!seat) throw partyNotFound();
+    if (seat.role !== 'master') throw forbidden('Только мастер может показывать титр');
+
+    const [map] = await this.db
+      .select({ id: partyMaps.id, name: partyMaps.name, subtitle: partyMaps.subtitle })
+      .from(partyMaps)
+      .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+    if (!map) throw mapNotFound();
+
+    const audience = new Set<string>([userId]);
+    if (seat.sessionStartedAt) {
+      const playersOnMap = await this.db
+        .select({ userId: partyHeroes.userId })
+        .from(mapTokens)
+        .innerJoin(partyHeroes, eq(partyHeroes.id, mapTokens.heroId))
+        .where(
+          and(
+            eq(mapTokens.mapId, mapId),
+            eq(mapTokens.kind, 'hero'),
+            eq(mapTokens.hidden, false),
+            eq(partyHeroes.hidden, false),
+          ),
+        );
+      for (const row of playersOnMap) audience.add(row.userId);
+    }
+
+    this.access.publish([...audience], {
+      type: 'map.title',
+      partyId,
+      mapId,
+      title: input.title ?? map.name,
+      subtitle: input.subtitle ?? map.subtitle,
+    });
+  }
+
+  createTrigger(userId: string, partyId: string, mapId: string, input: CreateTrigger): Promise<MapTriggerDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [map] = await tx
+          .select({ id: partyMaps.id })
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw mapNotFound();
+
+        const [stats] = await tx.select({ total: count() }).from(mapTriggers).where(eq(mapTriggers.mapId, mapId));
+        if ((stats?.total ?? 0) >= MAP_LIMITS.triggersPerMap)
+          throw conflictError(`На карте не больше ${MAP_LIMITS.triggersPerMap} триггеров`);
+
+        const [row] = await tx
+          .insert(mapTriggers)
+          .values({
+            mapId,
+            partyId,
+            name: input.name,
+            x: input.x,
+            y: input.y,
+            width: input.width,
+            height: input.height,
+            actions: input.actions,
+            repeat: input.repeat,
+            firedFor: [],
+          })
+          .returning();
+        return triggerDto(row!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  updateTrigger(userId: string, partyId: string, triggerId: string, input: UpdateTrigger): Promise<MapTriggerDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [existing] = await tx
+          .select()
+          .from(mapTriggers)
+          .where(and(eq(mapTriggers.id, triggerId), eq(mapTriggers.partyId, partyId)));
+        if (!existing) throw triggerNotFound();
+
+        const [updated] = await tx
+          .update(mapTriggers)
+          .set({
+            name: input.name,
+            x: input.x,
+            y: input.y,
+            width: input.width,
+            height: input.height,
+            actions: input.actions,
+            repeat: input.repeat,
+            ...(input.resetFired ? { firedFor: [] } : {}),
+          })
+          .where(eq(mapTriggers.id, triggerId))
+          .returning();
+        return triggerDto(updated!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  removeTrigger(userId: string, partyId: string, triggerId: string): Promise<void> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const removed = await tx
+          .delete(mapTriggers)
+          .where(and(eq(mapTriggers.id, triggerId), eq(mapTriggers.partyId, partyId)))
+          .returning({ id: mapTriggers.id });
+        if (removed.length === 0) throw triggerNotFound();
+      },
+      MAPS_EVENT,
     );
   }
 }

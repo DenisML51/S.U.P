@@ -1,4 +1,12 @@
-import { migrateCharacter, type MapMarkDto, type MapTokenDto, type PartyDto, type PartyMapDto, type WsServerMessage } from '@itd/schema';
+import {
+  migrateCharacter,
+  type MapMarkDto,
+  type MapTokenDto,
+  type MapTriggerDto,
+  type PartyDto,
+  type PartyMapDto,
+  type WsServerMessage,
+} from '@itd/schema';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { registerUser, useTestApp } from './helpers';
@@ -406,5 +414,96 @@ describe('map marks and pings', () => {
     // Master deletes mark.
     expect((await call(app, master, 'DELETE', `/parties/${partyId}/marks/${iconMark.id}`)).statusCode).toBe(204);
     expect((await listMaps(app, master, partyId)).find((m) => m.id === map.id)!.marks).toHaveLength(1);
+  });
+});
+
+describe('map titles and triggers', () => {
+  it('broadcasts location title to players on the map and evaluates triggers only on player moves', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const heroId = await seatHero(app, player, partyId, 'Грейс');
+    const pic = await mapPicture(app, master, 1000, 1000);
+    const map1 = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Подземелье', subtitle: 'Ярус I', imageAssetId: pic.id })
+    ).json<PartyMapDto>();
+    const map2 = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Склеп', imageAssetId: pic.id })
+    ).json<PartyMapDto>();
+    const heroTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/tokens`, { kind: 'hero', heroId, x: 0, y: 0 })
+    ).json<MapTokenDto>();
+
+    const events: WsServerMessage[] = [];
+    const original = ctx.services.notifier.publish.bind(ctx.services.notifier);
+    ctx.services.notifier.publish = (users, msg) => {
+      events.push(msg);
+      original(users, msg);
+    };
+
+    try {
+      // Master broadcasts map title; player cannot.
+      expect((await call(app, player, 'POST', `/parties/${partyId}/maps/${map1.id}/title`, {})).statusCode).toBe(403);
+      expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/title`, {})).statusCode).toBe(204);
+      expect(events.some((e) => e.type === 'map.title' && e.title === 'Подземелье' && e.subtitle === 'Ярус I')).toBe(true);
+
+      // Master creates a one-shot trigger with title + text + roll actions at cells (2,2)-(3,3).
+      const trigRes = await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/triggers`, {
+        name: 'Ловушка в коридоре',
+        x: 2,
+        y: 2,
+        width: 2,
+        height: 2,
+        repeat: false,
+        actions: [
+          { kind: 'title', title: 'Зал костей', subtitle: '' },
+          { kind: 'text', title: 'Щелчок плиты', body: 'Под ногами просела каменная плита.' },
+          { kind: 'roll', rollKind: 'save', key: 'dex', title: 'Спасбросок Ловкости', target: 14, mode: 'normal' },
+        ],
+      });
+      expect(trigRes.statusCode).toBe(201);
+      const trig = trigRes.json<MapTriggerDto>();
+
+      // Players never see triggers in GET /maps.
+      const playerMaps = await listMaps(app, player, partyId);
+      expect(playerMaps[0]!.triggers).toEqual([]);
+
+      // Master moving the hero into the trigger does NOT fire it.
+      events.length = 0;
+      expect((await call(app, master, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 2, y: 2 })).statusCode).toBe(200);
+      expect(events.some((e) => e.type === 'map.triggerText')).toBe(false);
+
+      // Move back out, then player steps in -> fires all 3 actions once.
+      await call(app, master, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 1, y: 1 });
+      events.length = 0;
+      expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 2, y: 2 })).statusCode).toBe(200);
+      expect(events.some((e) => e.type === 'map.title' && e.title === 'Зал костей')).toBe(true);
+      expect(events.some((e) => e.type === 'map.triggerText' && e.body.includes('каменная плита'))).toBe(true);
+      expect(events.some((e) => e.type === 'party.rollCall' && e.call.target === 14)).toBe(true);
+
+      // Stepping into the same one-shot trigger again does NOT fire a second time.
+      events.length = 0;
+      expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 3, y: 3 })).statusCode).toBe(200);
+      expect(events.some((e) => e.type === 'map.triggerText')).toBe(false);
+
+      // Resetting firedFor allows it to fire again; deleting removes it.
+      expect((await call(app, master, 'PATCH', `/parties/${partyId}/triggers/${trig.id}`, { resetFired: true })).statusCode).toBe(200);
+      expect((await call(app, master, 'DELETE', `/parties/${partyId}/triggers/${trig.id}`)).statusCode).toBe(204);
+
+      // Auto-transfer trigger moves the player's hero onto map2 automatically.
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/triggers`, {
+        name: 'Спуск в склеп',
+        x: 5,
+        y: 5,
+        width: 1,
+        height: 1,
+        repeat: true,
+        actions: [{ kind: 'transfer', targetMapId: map2.id, confirm: false }],
+      });
+      const movedRes = await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 5, y: 5 });
+      expect(movedRes.statusCode).toBe(200);
+      expect(movedRes.json<MapTokenDto>().mapId).toBe(map2.id);
+    } finally {
+      ctx.services.notifier.publish = original;
+    }
   });
 });

@@ -195,6 +195,23 @@ export type WsServerMessage =
   | { type: 'map.token'; partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }
   /** Someone pinged a spot on a map ("look here"); fades away on clients after a couple of seconds. */
   | { type: 'map.ping'; partyId: string; mapId: string; x: number; y: number; by: string }
+  /** Location title broadcast (by master's button or a trigger). */
+  | { type: 'map.title'; partyId: string; mapId: string; title: string; subtitle: string }
+  /** Narrative text shown to a player who stepped into a trigger region. */
+  | { type: 'map.triggerText'; partyId: string; mapId: string; triggerName: string; title: string; body: string }
+  /** Master confirmation prompt when a player steps into a confirm-transfer trigger. */
+  | {
+      type: 'map.triggerTransfer';
+      partyId: string;
+      id: string;
+      mapId: string;
+      targetMapId: string;
+      targetMapName: string;
+      triggerName: string;
+      tokenId: string;
+      heroId: string;
+      heroName: string;
+    }
   /** A message for this user at a party's table (public, or private to them). */
   | { type: 'party.message'; partyId: string; message: PartyMessageDto }
   /** Dice thrown at a party's table, for this user's screens (see `TableRollRequestSchema`). */

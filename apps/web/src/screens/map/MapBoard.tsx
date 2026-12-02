@@ -79,6 +79,18 @@ export interface BoardPing {
   by: string;
 }
 
+/** Master-only rectangular trigger region drawn over grid cells. */
+export interface BoardTrigger {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  repeat: boolean;
+  firedCount: number;
+}
+
 const MIN_ZOOM = 0.15;
 const MAX_ZOOM_FLOOR = 6;
 const MAX_ZOOM_CEIL = 12;
@@ -106,6 +118,7 @@ type Gesture =
   | { kind: 'caliper-scale'; anchorX: number; anchorY: number; span: number }
   | { kind: 'draw'; points: { x: number; y: number }[] }
   | { kind: 'shape'; shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'trigger-draw'; start: Cell; cur: Cell }
   | { kind: 'mark-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
   | {
       kind: 'token';
@@ -167,6 +180,13 @@ export const MapBoard: React.FC<{
   /** Active mark tool for placing icons/labels or drawing freehand/shapes. */
   markTool?: BoardMarkTool | null;
   onCancelMarkTool?: () => void;
+  /** Master-only trigger regions and cell-rectangle drawing mode. */
+  triggers?: BoardTrigger[];
+  selectedTriggerId?: string | null;
+  onTriggerClick?: (triggerId: string) => void;
+  triggerDraw?: boolean;
+  onTriggerDrawComplete?: (rect: { x: number; y: number; width: number; height: number }) => void;
+  onCancelTriggerDraw?: () => void;
   selectedMarkId?: string | null;
   onMarkClick?: (mark: BoardMark) => void;
   onRemoveMark?: (markId: string) => void;
@@ -209,6 +229,12 @@ export const MapBoard: React.FC<{
   alignGrid = null,
   markTool = null,
   onCancelMarkTool,
+  triggers = [],
+  selectedTriggerId = null,
+  onTriggerClick,
+  triggerDraw = false,
+  onTriggerDrawComplete,
+  onCancelTriggerDraw,
   selectedMarkId = null,
   onMarkClick,
   onRemoveMark,
@@ -421,6 +447,7 @@ export const MapBoard: React.FC<{
         setSelectedList([]);
         if (placement) onCancelPlacement?.();
         if (markTool) onCancelMarkTool?.();
+        if (triggerDraw) onCancelTriggerDraw?.();
       }
       if (!step) return;
       event.preventDefault();
@@ -435,7 +462,18 @@ export const MapBoard: React.FC<{
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [clampCamera, markTool, onCancelMarkTool, onCancelPlacement, placement, primarySelected, setSelectedList, tryStep]);
+  }, [
+    clampCamera,
+    markTool,
+    onCancelMarkTool,
+    onCancelPlacement,
+    onCancelTriggerDraw,
+    placement,
+    primarySelected,
+    setSelectedList,
+    triggerDraw,
+    tryStep,
+  ]);
 
   const onViewportDown = (event: React.PointerEvent) => {
     if (event.button !== 0 || gesture) return;
@@ -457,6 +495,15 @@ export const MapBoard: React.FC<{
     if (event.shiftKey) {
       const from = cellAt(world.x, world.y);
       setGesture({ kind: 'ruler', from, to: from });
+      return;
+    }
+    if (viewer === 'master' && triggerDraw) {
+      const raw = cellAt(world.x, world.y);
+      const start: Cell = {
+        x: Math.max(0, Math.min(columns - 1, raw.x)),
+        y: Math.max(0, Math.min(rows - 1, raw.y)),
+      };
+      setGesture({ kind: 'trigger-draw', start, cur: start });
       return;
     }
     if (viewer === 'master' && markTool) {
@@ -628,6 +675,17 @@ export const MapBoard: React.FC<{
       setGesture({ ...gesture, dx: wx - gesture.x, dy: wy - gesture.y });
       return;
     }
+    if (gesture.kind === 'trigger-draw') {
+      const raw = cellAt(world.x, world.y);
+      setGesture({
+        ...gesture,
+        cur: {
+          x: Math.max(0, Math.min(columns - 1, raw.x)),
+          y: Math.max(0, Math.min(rows - 1, raw.y)),
+        },
+      });
+      return;
+    }
     if (gesture.kind === 'mark-drag') {
       const dx = world.x - gesture.startX;
       const dy = world.y - gesture.startY;
@@ -671,6 +729,13 @@ export const MapBoard: React.FC<{
       if (Math.hypot(gesture.dx, gesture.dy) >= 8) {
         onShapeComplete?.({ shape: gesture.shape, x: gesture.x, y: gesture.y, dx: gesture.dx, dy: gesture.dy });
       }
+    }
+    if (gesture.kind === 'trigger-draw') {
+      const x = Math.min(gesture.start.x, gesture.cur.x);
+      const y = Math.min(gesture.start.y, gesture.cur.y);
+      const w = Math.abs(gesture.cur.x - gesture.start.x) + 1;
+      const h = Math.abs(gesture.cur.y - gesture.start.y) + 1;
+      onTriggerDrawComplete?.({ x, y, width: w, height: h });
     }
     if (gesture.kind === 'mark-drag') {
       const mark = marks.find((m) => m.id === gesture.id);
@@ -717,6 +782,7 @@ export const MapBoard: React.FC<{
   const marquee = gesture?.kind === 'marquee' ? gesture : null;
   const liveDraw = gesture?.kind === 'draw' ? gesture : null;
   const liveShape = gesture?.kind === 'shape' ? gesture : null;
+  const liveTrigger = gesture?.kind === 'trigger-draw' ? gesture : null;
   const draggedMark = gesture?.kind === 'mark-drag' ? gesture : null;
   const visibleMarks = marks.filter((mark) => viewer === 'master' || !mark.hidden);
   const vectorMarks = visibleMarks.filter((m) => m.kind === 'drawing' || m.kind === 'shape');
@@ -760,7 +826,7 @@ export const MapBoard: React.FC<{
       data-gesture={gesture?.kind}
       data-zooming={zooming ? '' : undefined}
       data-aligning={alignGrid ? '' : undefined}
-      data-placing={needsHoverPreview ? '' : undefined}
+      data-placing={needsHoverPreview || triggerDraw ? '' : undefined}
       onPointerDown={onViewportDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -772,6 +838,7 @@ export const MapBoard: React.FC<{
       onContextMenu={(event) => {
         event.preventDefault();
         if (placement) onCancelPlacement?.();
+        else if (triggerDraw) onCancelTriggerDraw?.();
         else if (markTool) onCancelMarkTool?.();
       }}
     >
@@ -805,6 +872,39 @@ export const MapBoard: React.FC<{
           </svg>
         )}
         {children}
+        {viewer === 'master' &&
+          triggers.map((trig) => (
+            <div
+              key={trig.id}
+              className="ui-trigger"
+              data-selected={trig.id === selectedTriggerId ? '' : undefined}
+              style={{
+                left: grid.offsetX + trig.x * grid.cell,
+                top: grid.offsetY + trig.y * grid.cell,
+                width: trig.width * grid.cell,
+                height: trig.height * grid.cell,
+              }}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || markTool || triggerDraw || placement) return;
+                event.stopPropagation();
+                onTriggerClick?.(trig.id);
+              }}
+              title={trig.name}
+            >
+              <span className="ui-trigger__label">{trig.name}</span>
+            </div>
+          ))}
+        {liveTrigger && (
+          <div
+            className="ui-trigger ui-trigger--draft"
+            style={{
+              left: grid.offsetX + Math.min(liveTrigger.start.x, liveTrigger.cur.x) * grid.cell,
+              top: grid.offsetY + Math.min(liveTrigger.start.y, liveTrigger.cur.y) * grid.cell,
+              width: (Math.abs(liveTrigger.cur.x - liveTrigger.start.x) + 1) * grid.cell,
+              height: (Math.abs(liveTrigger.cur.y - liveTrigger.start.y) + 1) * grid.cell,
+            }}
+          />
+        )}
         {path && path.length > 1 && (
           <svg className="ui-board__path" data-ok={ok ? '' : undefined} width={width} height={height}>
             <polyline points={path.map((c) => center(c, draggedToken?.size)).map((p) => `${p.x},${p.y}`).join(' ')} />

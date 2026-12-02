@@ -1154,3 +1154,43 @@
   opacity: 0.72;
   transition: none !important;
 }
+
+.ui-trigger {
+  position: absolute;
+  border: 2px dashed rgb(var(--c-frame-bright) / 0.85);
+  background: rgb(var(--c-frame-bright) / 0.14);
+  border-radius: 4px;
+  cursor: pointer;
+  z-index: 2;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ui-trigger:hover,
+.ui-trigger[data-selected] {
+  background: rgb(var(--c-frame-bright) / 0.26);
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow: 0 0 0 2px rgb(var(--c-frame-bright) / 0.35);
+}
+
+.ui-trigger--draft {
+  pointer-events: none;
+  background: rgb(var(--c-accent, var(--c-frame-bright)) / 0.22);
+  border-color: rgb(var(--c-accent, var(--c-frame-bright)));
+}
+
+.ui-trigger__label {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgb(var(--c-bg) / 0.86);
+  color: rgb(var(--c-frame-bright));
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

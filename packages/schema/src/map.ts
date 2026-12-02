@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AssetIdSchema } from './character';
+import { RollCallKindSchema } from './party';
 
 /**
  * Table maps: pictures a master lays a square grid over and stands tokens on. A map belongs to a
@@ -25,6 +26,10 @@ export const MAP_LIMITS = {
   markText: 120,
   markNote: 4000,
   drawingPoints: 400,
+  triggersPerMap: 50,
+  triggerName: 80,
+  triggerActions: 10,
+  triggerText: 2000,
 } as const;
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Цвет в виде #rrggbb');
@@ -104,6 +109,7 @@ export type ReorderMapsRequest = z.input<typeof ReorderMapsRequestSchema>;
 export const PartyMapParamsSchema = z.object({ id: z.uuid(), mapId: z.uuid() });
 export const PartyTokenParamsSchema = z.object({ id: z.uuid(), tokenId: z.uuid() });
 export const PartyMarkParamsSchema = z.object({ id: z.uuid(), markId: z.uuid() });
+export const PartyTriggerParamsSchema = z.object({ id: z.uuid(), triggerId: z.uuid() });
 
 /** Upload purpose of an image (`POST /api/assets?purpose=map`): a map keeps its size, up to the limit. */
 export const AssetUploadQuerySchema = z.object({ purpose: z.enum(['art', 'map']).default('art') });
@@ -251,6 +257,82 @@ export type UpdateMarkRequest = z.input<typeof UpdateMarkRequestSchema>;
 export const PingMapRequestSchema = z.object({ x: mapCoord, y: mapCoord });
 export type PingMapRequest = z.input<typeof PingMapRequestSchema>;
 
+export const ShowMapTitleRequestSchema = z.object({
+  title: z.string().trim().min(1).max(MAP_LIMITS.name).optional(),
+  subtitle: z.string().trim().max(MAP_LIMITS.subtitle).optional(),
+});
+export type ShowMapTitleRequest = z.input<typeof ShowMapTitleRequestSchema>;
+
+export const MapTriggerActionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('title'),
+    title: z.string().trim().min(1, 'Введите заголовок титра').max(MAP_LIMITS.name),
+    subtitle: z.string().trim().max(MAP_LIMITS.subtitle).default(''),
+  }),
+  z.object({
+    kind: z.literal('text'),
+    title: z.string().trim().max(MAP_LIMITS.name).default(''),
+    body: z.string().trim().min(1, 'Введите текст').max(MAP_LIMITS.triggerText),
+  }),
+  z.object({
+    kind: z.literal('roll'),
+    rollKind: RollCallKindSchema.default('skill'),
+    key: z.string().trim().max(MAP_LIMITS.name).nullable().default(null),
+    title: z.string().trim().max(MAP_LIMITS.name).default(''),
+    target: z.number().int().min(1).max(100).nullable().default(null),
+    mode: z.enum(['normal', 'advantage', 'disadvantage']).default('normal'),
+  }),
+  z.object({
+    kind: z.literal('transfer'),
+    targetMapId: z.string().uuid('Выберите карту'),
+    confirm: z.boolean().default(false),
+  }),
+]);
+export type MapTriggerAction = z.infer<typeof MapTriggerActionSchema>;
+
+const triggerDim = z.number().int().min(1).max(MAP_LIMITS.maxCells);
+const triggerCoord = z.number().int().min(0).max(MAP_LIMITS.maxCells - 1);
+
+export const CreateTriggerRequestSchema = z.object({
+  name: z.string().trim().min(1, 'Назовите триггер').max(MAP_LIMITS.triggerName),
+  x: triggerCoord,
+  y: triggerCoord,
+  width: triggerDim,
+  height: triggerDim,
+  actions: z.array(MapTriggerActionSchema).max(MAP_LIMITS.triggerActions).default([]),
+  repeat: z.boolean().default(false),
+});
+export type CreateTriggerRequest = z.input<typeof CreateTriggerRequestSchema>;
+
+export const UpdateTriggerRequestSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Назовите триггер').max(MAP_LIMITS.triggerName),
+    x: triggerCoord,
+    y: triggerCoord,
+    width: triggerDim,
+    height: triggerDim,
+    actions: z.array(MapTriggerActionSchema).max(MAP_LIMITS.triggerActions),
+    repeat: z.boolean(),
+    resetFired: z.boolean(),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Нечего менять');
+export type UpdateTriggerRequest = z.input<typeof UpdateTriggerRequestSchema>;
+
+export interface MapTriggerDto {
+  id: string;
+  mapId: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  actions: MapTriggerAction[];
+  repeat: boolean;
+  firedFor: string[];
+  createdAt: string;
+}
+
 export interface MapMarkDto {
   id: string;
   mapId: string;
@@ -302,6 +384,8 @@ export interface PartyMapDto {
   position: number;
   tokens: MapTokenDto[];
   marks: MapMarkDto[];
+  /** Master-only trigger regions on this map; always empty for players. */
+  triggers: MapTriggerDto[];
   createdAt: string;
   updatedAt: string;
 }

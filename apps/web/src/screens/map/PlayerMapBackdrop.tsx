@@ -3,7 +3,10 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { turnSpeedFeet } from '@itd/game-logic';
 import type { Character, MapMarkDto, PartyDto, PartyMapDto } from '@itd/schema';
 import { assetUrl } from '../../data/api/client';
-import { useMapPings, useMapStore } from '../../store/useMapStore';
+import { useMapPings, useMapStore, useMapTitle, useTriggerTexts } from '../../store/useMapStore';
+import { Dialog } from '../../ui/Dialog';
+import { Prose } from '../../ui/Prose';
+import { Button } from '../../ui/primitives';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard } from './MapBoard';
 import { MarkNoteDialog, toBoardMark } from './markView';
@@ -30,10 +33,15 @@ export const PlayerMapBackdrop: React.FC<{
 }> = ({ party, character, map, heroTokenId, userId, focusNonce, rangeFeet, followTurn }) => {
   const moveToken = useMapStore((s) => s.moveToken);
   const ping = useMapStore((s) => s.ping);
+  const clearTitle = useMapStore((s) => s.clearTitle);
+  const dismissTriggerText = useMapStore((s) => s.dismissTriggerText);
   const pings = useMapPings(map.id);
+  const liveTitle = useMapTitle(party.id);
+  const triggerTexts = useTriggerTexts(party.id);
+  const activeText = triggerTexts[0] ?? null;
   const viewer = party.role === 'master' ? 'master' : 'player';
 
-  const [title, setTitle] = useState<{ map: PartyMapDto; nonce: number } | null>(null);
+  const [title, setTitle] = useState<{ title: string; subtitle?: string; nonce: number } | null>(null);
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
   const [openNote, setOpenNote] = useState<MapMarkDto | null>(null);
   const prevMapId = useRef<string | null>(null);
@@ -45,8 +53,15 @@ export const PlayerMapBackdrop: React.FC<{
     const switched = prevMapId.current !== null && prevMapId.current !== map.id;
     prevMapId.current = map.id;
     setFocus({ tokenId: heroTokenId, nonce: Date.now() });
-    if (switched) setTitle({ map: mapRef.current, nonce: Date.now() });
+    if (switched) setTitle({ title: mapRef.current.name, subtitle: mapRef.current.subtitle || undefined, nonce: Date.now() });
   }, [map.id, heroTokenId]);
+
+  // Master's "Показать титр" broadcast or a trigger's title action.
+  useEffect(() => {
+    if (!liveTitle) return;
+    setTitle({ title: liveTitle.title, subtitle: liveTitle.subtitle || undefined, nonce: liveTitle.nonce });
+    clearTitle(party.id);
+  }, [liveTitle, clearTitle, party.id]);
 
   // Manual "К моему герою" button.
   useEffect(() => {
@@ -144,12 +159,29 @@ export const PlayerMapBackdrop: React.FC<{
         </motion.div>
       </AnimatePresence>
       <MarkNoteDialog mark={openNote} setting={party.setting} onClose={() => setOpenNote(null)} />
+      {activeText && (
+        <Dialog
+          open
+          onClose={() => dismissTriggerText(party.id, activeText.id)}
+          title={activeText.title}
+          setting={party.setting}
+        >
+          <div className="flex flex-col gap-4">
+            <Prose className="text-ink">{activeText.body}</Prose>
+            <div className="flex justify-end">
+              <Button size="sm" onClick={() => dismissTriggerText(party.id, activeText.id)}>
+                Понятно
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
       {title && (
         <LocationTitle
           key={title.nonce}
           setting={party.setting}
-          title={title.map.name}
-          subtitle={title.map.subtitle || undefined}
+          title={title.title}
+          subtitle={title.subtitle}
           onEnd={() => setTitle(null)}
         />
       )}

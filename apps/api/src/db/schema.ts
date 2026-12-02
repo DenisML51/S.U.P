@@ -3,6 +3,7 @@ import type {
   CharacterSummary,
   MapCell,
   MapGrid,
+  MapTriggerAction,
   MarkData,
   NpcCocStats,
   NpcDndAttack,
@@ -346,6 +347,33 @@ export const mapMarks = pgTable(
   (t) => [index('map_marks_party_map_idx').on(t.partyId, t.mapId)],
 );
 
+/** Master-only rectangular trigger regions on a map that fire when a player's hero steps into them. */
+export const mapTriggers = pgTable(
+  'map_triggers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    actions: jsonb('actions').$type<MapTriggerAction[]>().notNull().default([]),
+    repeat: boolean('repeat').notNull().default(false),
+    firedFor: uuid('fired_for').array().notNull().default(sql`'{}'::uuid[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('map_triggers_party_map_idx').on(t.partyId, t.mapId),
+    check('map_triggers_dims_positive', sql`${t.width} >= 1 AND ${t.height} >= 1`),
+  ],
+);
+
 /** The party's fight, while one goes on. */
 export const partyCombats = pgTable('party_combats', {
   partyId: uuid('party_id')
@@ -440,3 +468,4 @@ export type PartyNpcRow = typeof partyNpcs.$inferSelect;
 export type PartyMapRow = typeof partyMaps.$inferSelect;
 export type MapTokenRow = typeof mapTokens.$inferSelect;
 export type MapMarkRow = typeof mapMarks.$inferSelect;
+export type MapTriggerRow = typeof mapTriggers.$inferSelect;

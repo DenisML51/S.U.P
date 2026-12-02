@@ -14,7 +14,13 @@ import {
 import { api, assetUrl } from '../../data/api/client';
 import { useNavStore } from '../../store/useNavStore';
 import { useParty } from '../../store/usePartyStore';
-import { reportMapError, useMapPings, useMapStore, usePartyMaps } from '../../store/useMapStore';
+import {
+  reportMapError,
+  useMapPings,
+  useMapStore,
+  usePartyMaps,
+  usePendingTriggerTransfers,
+} from '../../store/useMapStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { GameIcon } from '../../ui/GameIcon';
@@ -31,6 +37,7 @@ import { MapCropDialog } from './MapCropDialog';
 import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
 import { MapRosterPanel } from './MapRosterPanel';
 import { MapShelf } from './MapShelf';
+import { MapTriggersPanel } from './MapTriggersPanel';
 import { TokenInspector } from './TokenInspector';
 import { toBoardMark } from './markView';
 import { shelfSummary, toBoardToken, type RosterDragPayload } from './tokenView';
@@ -105,13 +112,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   onOpenSettings,
 }) => {
   const maps = usePartyMaps(party.id);
+  const pendingTransfers = usePendingTriggerTransfers(party.id);
   const failed = useMapStore((s) => s.failed[party.id]);
   const undoDepth = useMapStore((s) => s.undoDepth[party.id] ?? 0);
   const userId = useSessionStore((s) => s.user?.id);
   const store = useMapStore.getState();
 
   const [openId, setOpenId] = useState<string | null>(null);
-  const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'map'>('tokens');
+  const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'triggers' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
   const [pendingPlacement, setPendingPlacement] = useState<RosterDragPayload | null>(null);
@@ -124,6 +132,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [activeMarkToolId, setActiveMarkToolId] = useState<string | null>(null);
   const [markDraft, setMarkDraft] = useState<MarkToolDraft>(DEFAULT_MARK_DRAFT);
   const [selectedMarkId, setSelectedMarkId] = useState<string | null>(null);
+  const [selectedTriggerId, setSelectedTriggerId] = useState<string | null>(null);
+  const [triggerDraw, setTriggerDraw] = useState(false);
   const [startCombatOpen, setStartCombatOpen] = useState(false);
   const [massDamageNpcs, setMassDamageNpcs] = useState<string[] | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
@@ -147,6 +157,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   useEffect(() => {
     setSelectedIds([]);
     setSelectedMarkId(null);
+    setSelectedTriggerId(null);
+    setTriggerDraw(false);
     setPendingPlacement(null);
   }, [open?.id]);
 
@@ -459,7 +471,13 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             >
               Рамка{selectedIds.length > 1 ? ` (${selectedIds.length})` : ''}
             </Button>
-            <Button size="sm" onClick={() => setTitle({ map: open, nonce: Date.now() })}>
+            <Button
+              size="sm"
+              onClick={() => {
+                void store.showTitle(party.id, open.id);
+                setTitle({ map: open, nonce: Date.now() });
+              }}
+            >
               Показать титр
             </Button>
           </>
@@ -529,6 +547,26 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onCancelPlacement={() => setPendingPlacement(null)}
             markTool={activeMarkTool}
             onCancelMarkTool={() => setActiveMarkToolId(null)}
+            selectedTriggerId={selectedTriggerId}
+            triggerDraw={triggerDraw}
+            onTriggerClick={(id) => {
+              setSelectedTriggerId(id);
+              setPanelTab('triggers');
+            }}
+            onTriggerDrawComplete={async (rect) => {
+              setTriggerDraw(false);
+              const created = await store.createTrigger(party.id, open!.id, {
+                name: `Триггер ${open!.triggers.length + 1}`,
+                ...rect,
+                actions: [],
+                repeat: false,
+              });
+              if (created) {
+                setSelectedTriggerId(created.id);
+                setPanelTab('triggers');
+              }
+            }}
+            onCancelTriggerDraw={() => setTriggerDraw(false)}
             selectedMarkId={selectedMarkId}
             highlightedIds={hitTokenIds}
             onMarkClick={(mark) => {
@@ -588,12 +626,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               label="Панель карты"
               value={panelTab}
               onChange={(v) => {
-                setPanelTab(v as 'tokens' | 'marks' | 'map');
+                setPanelTab(v as 'tokens' | 'marks' | 'triggers' | 'map');
                 if (v !== 'marks') setActiveMarkToolId(null);
+                if (v !== 'triggers') setTriggerDraw(false);
               }}
               items={[
                 { id: 'tokens', label: 'Фишки' },
                 { id: 'marks', label: 'Пометки' },
+                { id: 'triggers', label: 'Триггеры' },
                 { id: 'map', label: 'Карта' },
               ]}
             />
@@ -660,6 +700,21 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 onDraftChange={(patch) => setMarkDraft((d) => ({ ...d, ...patch }))}
                 onSelectMark={setSelectedMarkId}
               />
+            ) : panelTab === 'triggers' ? (
+              <MapTriggersPanel
+                partyId={party.id}
+                maps={maps}
+                openMap={open!}
+                drawing={triggerDraw}
+                onToggleDrawing={() => {
+                  setSelectBox(false);
+                  setActiveMarkToolId(null);
+                  setPendingPlacement(null);
+                  setTriggerDraw((v) => !v);
+                }}
+                selectedId={selectedTriggerId}
+                onSelect={setSelectedTriggerId}
+              />
             ) : (
               <MapSettings
                 key={`settings-${open!.id}`}
@@ -719,6 +774,35 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
           onClose={() => setMassDamageNpcs(null)}
         />
       )}
+      {pendingTransfers.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex flex-col items-center gap-2 px-4">
+          {pendingTransfers.map((req) => (
+            <div
+              key={req.id}
+              className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-lg border border-frame-bright bg-surface/95 px-4 py-2.5 shadow-xl backdrop-blur"
+            >
+              <div className="min-w-0 flex-1 text-xs text-ink">
+                <strong>{req.heroName}</strong> вошёл в триггер «{req.triggerName}» → перенести на{' '}
+                <strong>«{req.targetMapName}»</strong>?
+              </div>
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={async () => {
+                  store.dismissPendingTransfer(party.id, req.id);
+                  await store.transferTokens(party.id, [req.tokenId], req.targetMapId);
+                  toast.success(`Фишка перенесена на «${req.targetMapName}»`);
+                }}
+              >
+                Перенести
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => store.dismissPendingTransfer(party.id, req.id)}>
+                Отклонить
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       {title && (
         <LocationTitle
           key={title.nonce}
@@ -768,6 +852,11 @@ const MapCanvas: React.FC<{
   onCancelPlacement: () => void;
   markTool: BoardMarkTool | null;
   onCancelMarkTool: () => void;
+  selectedTriggerId: string | null;
+  triggerDraw: boolean;
+  onTriggerClick: (id: string) => void;
+  onTriggerDrawComplete: (rect: { x: number; y: number; width: number; height: number }) => void;
+  onCancelTriggerDraw: () => void;
   selectedMarkId: string | null;
   highlightedIds: readonly string[];
   onMarkClick: (mark: { id: string }) => void;
@@ -790,6 +879,11 @@ const MapCanvas: React.FC<{
   onCancelPlacement,
   markTool,
   onCancelMarkTool,
+  selectedTriggerId,
+  triggerDraw,
+  onTriggerClick,
+  onTriggerDrawComplete,
+  onCancelTriggerDraw,
   selectedMarkId,
   highlightedIds,
   onMarkClick,
@@ -889,6 +983,21 @@ const MapCanvas: React.FC<{
         onPing={(at) => void ping(party.id, map.id, at)}
         markTool={markTool}
         onCancelMarkTool={onCancelMarkTool}
+        triggers={map.triggers.map((t) => ({
+          id: t.id,
+          name: t.name,
+          x: t.x,
+          y: t.y,
+          width: t.width,
+          height: t.height,
+          repeat: t.repeat,
+          firedCount: t.firedFor.length,
+        }))}
+        selectedTriggerId={selectedTriggerId}
+        triggerDraw={triggerDraw}
+        onTriggerClick={onTriggerClick}
+        onTriggerDrawComplete={onTriggerDrawComplete}
+        onCancelTriggerDraw={onCancelTriggerDraw}
         selectedMarkId={selectedMarkId}
         highlightedIds={highlightedIds}
         onMarkClick={onMarkClick}

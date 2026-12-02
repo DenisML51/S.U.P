@@ -1,18 +1,22 @@
 import {
   CreateMapRequestSchema,
   CreateMarkRequestSchema,
+  CreateTriggerRequestSchema,
   MoveTokenRequestSchema,
   PartyMapParamsSchema,
   PartyMarkParamsSchema,
   PartyParamsSchema,
   PartyTokenParamsSchema,
+  PartyTriggerParamsSchema,
   PingMapRequestSchema,
   PlaceTokenRequestSchema,
   ReorderMapsRequestSchema,
+  ShowMapTitleRequestSchema,
   TransferTokensRequestSchema,
   UpdateMapRequestSchema,
   UpdateMarkRequestSchema,
   UpdateTokenRequestSchema,
+  UpdateTriggerRequestSchema,
 } from '@itd/schema';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { AuthService } from '../auth/auth.service';
@@ -123,4 +127,32 @@ export const mapRoutes: FastifyPluginAsyncZod<MapRoutesOptions> = async (app, { 
       return reply.status(204).send();
     },
   );
+
+  // Titles & triggers (M5)
+  app.post(
+    '/parties/:id/maps/:mapId/title',
+    { schema: { params: PartyMapParamsSchema, body: ShowMapTitleRequestSchema } },
+    async (request, reply) => {
+      await maps.showTitle(request.userId, request.params.id, request.params.mapId, request.body);
+      return reply.status(204).send();
+    },
+  );
+
+  app.post(
+    '/parties/:id/maps/:mapId/triggers',
+    { schema: { params: PartyMapParamsSchema, body: CreateTriggerRequestSchema } },
+    async (request, reply) =>
+      reply.status(201).send(await maps.createTrigger(request.userId, request.params.id, request.params.mapId, request.body)),
+  );
+
+  app.patch(
+    '/parties/:id/triggers/:triggerId',
+    { schema: { params: PartyTriggerParamsSchema, body: UpdateTriggerRequestSchema } },
+    async (request) => maps.updateTrigger(request.userId, request.params.id, request.params.triggerId, request.body),
+  );
+
+  app.delete('/parties/:id/triggers/:triggerId', { schema: { params: PartyTriggerParamsSchema } }, async (request, reply) => {
+    await maps.removeTrigger(request.userId, request.params.id, request.params.triggerId);
+    return reply.status(204).send();
+  });
 };

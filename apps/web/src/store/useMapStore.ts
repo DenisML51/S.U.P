@@ -1,14 +1,18 @@
 import type {
   CreateMapRequest,
   CreateMarkRequest,
+  CreateTriggerRequest,
   MapCell,
   MapMarkDto,
   MapTokenDto,
+  MapTriggerDto,
   PartyMapDto,
   PlaceTokenRequest,
+  ShowMapTitleRequest,
   UpdateMapRequest,
   UpdateMarkRequest,
   UpdateTokenRequest,
+  UpdateTriggerRequest,
 } from '@itd/schema';
 import { toast } from 'react-hot-toast';
 import { useEffect } from 'react';
@@ -23,6 +27,32 @@ export interface LiveMapPing {
   by: string;
 }
 
+export interface LiveMapTitle {
+  mapId: string;
+  title: string;
+  subtitle: string;
+  nonce: number;
+}
+
+export interface LiveTriggerText {
+  id: string;
+  mapId: string;
+  triggerName: string;
+  title: string;
+  body: string;
+}
+
+export interface PendingTriggerTransfer {
+  id: string;
+  mapId: string;
+  targetMapId: string;
+  targetMapName: string;
+  triggerName: string;
+  tokenId: string;
+  heroId: string;
+  heroName: string;
+}
+
 interface UndoEntry {
   label: string;
   undo: () => Promise<void>;
@@ -32,13 +62,16 @@ const MAX_UNDO = 50;
 const PING_TTL_MS = 2600;
 
 /**
- * A party's maps, tokens, marks and ephemeral pings, cached from the server and kept fresh by
- * `party.maps`, `map.token` and `map.ping` notifications. Token moves apply optimistically and
- * roll back on refusal; the master gets a ~50-step Ctrl+Z undo stack per party.
+ * A party's maps, tokens, marks, triggers and ephemeral pings/titles, cached from the server and
+ * kept fresh by WebSocket notifications. Token moves apply optimistically and roll back on
+ * refusal; the master gets a ~50-step Ctrl+Z undo stack per party.
  */
 interface MapState {
   maps: Record<string, PartyMapDto[]>;
   pings: Record<string, LiveMapPing[]>;
+  titles: Record<string, LiveMapTitle | undefined>;
+  triggerTexts: Record<string, LiveTriggerText[]>;
+  pendingTransfers: Record<string, PendingTriggerTransfer[]>;
   undoDepth: Record<string, number>;
   failed: Record<string, true>;
 
@@ -67,6 +100,14 @@ interface MapState {
   updateMark(partyId: string, markId: string, input: UpdateMarkRequest, undoable?: boolean): Promise<MapMarkDto | null>;
   removeMark(partyId: string, markId: string, undoable?: boolean): Promise<boolean>;
   ping(partyId: string, mapId: string, at: { x: number; y: number }): Promise<void>;
+
+  showTitle(partyId: string, mapId: string, input?: ShowMapTitleRequest): Promise<void>;
+  clearTitle(partyId: string): void;
+  dismissTriggerText(partyId: string, id: string): void;
+  dismissPendingTransfer(partyId: string, id: string): void;
+  createTrigger(partyId: string, mapId: string, input: CreateTriggerRequest): Promise<MapTriggerDto | null>;
+  updateTrigger(partyId: string, triggerId: string, input: UpdateTriggerRequest): Promise<MapTriggerDto | null>;
+  removeTrigger(partyId: string, triggerId: string): Promise<boolean>;
 
   undo(partyId: string): Promise<void>;
   attach(workspace: Workspace | null): void;
@@ -167,6 +208,9 @@ export const useMapStore = create<MapState>((set, get) => {
   return {
     maps: {},
     pings: {},
+    titles: {},
+    triggerTexts: {},
+    pendingTransfers: {},
     undoDepth: {},
     failed: {},
 
@@ -430,6 +474,86 @@ export const useMapStore = create<MapState>((set, get) => {
       }
     },
 
+    async showTitle(partyId, mapId, input) {
+      try {
+        await api.maps.showTitle(partyId, mapId, input);
+      } catch (error) {
+        reportMapError(error);
+      }
+    },
+
+    clearTitle(partyId) {
+      set((s) => ({ titles: { ...s.titles, [partyId]: undefined } }));
+    },
+
+    dismissTriggerText(partyId, id) {
+      set((s) => ({
+        triggerTexts: {
+          ...s.triggerTexts,
+          [partyId]: (s.triggerTexts[partyId] ?? []).filter((t) => t.id !== id),
+        },
+      }));
+    },
+
+    dismissPendingTransfer(partyId, id) {
+      set((s) => ({
+        pendingTransfers: {
+          ...s.pendingTransfers,
+          [partyId]: (s.pendingTransfers[partyId] ?? []).filter((t) => t.id !== id),
+        },
+      }));
+    },
+
+    async createTrigger(partyId, mapId, input) {
+      return run(partyId, async () => {
+        const created = await api.maps.createTrigger(partyId, mapId, input);
+        set((s) => ({
+          maps: {
+            ...s.maps,
+            [partyId]: (s.maps[partyId] ?? []).map((m) =>
+              m.id === mapId ? { ...m, triggers: [...m.triggers, created] } : m,
+            ),
+          },
+        }));
+        return created;
+      });
+    },
+
+    async updateTrigger(partyId, triggerId, input) {
+      return run(partyId, async () => {
+        const updated = await api.maps.updateTrigger(partyId, triggerId, input);
+        set((s) => ({
+          maps: {
+            ...s.maps,
+            [partyId]: (s.maps[partyId] ?? []).map((m) =>
+              m.id === updated.mapId
+                ? { ...m, triggers: m.triggers.map((t) => (t.id === triggerId ? updated : t)) }
+                : m,
+            ),
+          },
+        }));
+        return updated;
+      });
+    },
+
+    async removeTrigger(partyId, triggerId) {
+      return (
+        (await run(partyId, async () => {
+          await api.maps.removeTrigger(partyId, triggerId);
+          set((s) => ({
+            maps: {
+              ...s.maps,
+              [partyId]: (s.maps[partyId] ?? []).map((m) => ({
+                ...m,
+                triggers: m.triggers.filter((t) => t.id !== triggerId),
+              })),
+            },
+          }));
+          return true;
+        })) ?? false
+      );
+    },
+
     async undo(partyId) {
       const stack = undoStacks.get(partyId);
       const entry = stack?.pop();
@@ -444,11 +568,54 @@ export const useMapStore = create<MapState>((set, get) => {
       detach = null;
       watchers.clear();
       undoStacks.clear();
-      set({ maps: {}, pings: {}, undoDepth: {}, failed: {} });
+      set({ maps: {}, pings: {}, titles: {}, triggerTexts: {}, pendingTransfers: {}, undoDepth: {}, failed: {} });
       if (!workspace) return;
       detach = workspace.onPartyEvent((event) => {
         if (event.type === 'maps' && watchers.has(event.partyId)) void get().refresh(event.partyId);
         if (event.type === 'mapPing' && watchers.has(event.partyId)) showPing(event.mapId, event.x, event.y, event.by);
+        if (event.type === 'mapTitle') {
+          set((s) => ({
+            titles: {
+              ...s.titles,
+              [event.partyId]: { mapId: event.mapId, title: event.title, subtitle: event.subtitle, nonce: Date.now() },
+            },
+          }));
+        }
+        if (event.type === 'mapTriggerText') {
+          const item: LiveTriggerText = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            mapId: event.mapId,
+            triggerName: event.triggerName,
+            title: event.title,
+            body: event.body,
+          };
+          set((s) => ({
+            triggerTexts: {
+              ...s.triggerTexts,
+              [event.partyId]: [...(s.triggerTexts[event.partyId] ?? []), item],
+            },
+          }));
+        }
+        if (event.type === 'mapTriggerTransfer') {
+          set((s) => ({
+            pendingTransfers: {
+              ...s.pendingTransfers,
+              [event.partyId]: [
+                ...(s.pendingTransfers[event.partyId] ?? []).filter((t) => t.id !== event.id),
+                {
+                  id: event.id,
+                  mapId: event.mapId,
+                  targetMapId: event.targetMapId,
+                  targetMapName: event.targetMapName,
+                  triggerName: event.triggerName,
+                  tokenId: event.tokenId,
+                  heroId: event.heroId,
+                  heroName: event.heroName,
+                },
+              ],
+            },
+          }));
+        }
         if (event.type === 'mapToken' && watchers.has(event.partyId)) {
           set((s) => {
             const list = s.maps[event.partyId];
@@ -488,3 +655,14 @@ export function usePartyMaps(partyId: string | undefined, sessionKey?: string | 
 const NO_PINGS: LiveMapPing[] = [];
 export const useMapPings = (mapId: string | undefined): LiveMapPing[] =>
   useMapStore((s) => (mapId ? (s.pings[mapId] ?? NO_PINGS) : NO_PINGS));
+
+export const useMapTitle = (partyId: string | undefined): LiveMapTitle | undefined =>
+  useMapStore((s) => (partyId ? s.titles[partyId] : undefined));
+
+const NO_TEXTS: LiveTriggerText[] = [];
+export const useTriggerTexts = (partyId: string | undefined): LiveTriggerText[] =>
+  useMapStore((s) => (partyId ? (s.triggerTexts[partyId] ?? NO_TEXTS) : NO_TEXTS));
+
+const NO_TRANSFERS: PendingTriggerTransfer[] = [];
+export const usePendingTriggerTransfers = (partyId: string | undefined): PendingTriggerTransfer[] =>
+  useMapStore((s) => (partyId ? (s.pendingTransfers[partyId] ?? NO_TRANSFERS) : NO_TRANSFERS));
