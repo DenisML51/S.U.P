@@ -1,0 +1,66 @@
+name: sup-dev
+
+# Dev instance with hot reload, alongside other services on the host:
+#   docker compose -f docker-compose.dev.yml up -d
+# Front (Vite, HMR): http://<host>:${DEV_WEB_PORT:-3300}. The API stays inside the compose network
+# (Vite proxies /api and the WebSocket to it); Postgres is published on localhost only.
+# The repository is mounted into the container, so edits on the host are picked up at once;
+# node_modules live in volumes (the host's Node is not used).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: itd
+      POSTGRES_PASSWORD: itd
+      POSTGRES_DB: into_the_dark
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:${DEV_POSTGRES_PORT:-55432}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U itd -d into_the_dark']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dev:
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      DATABASE_URL: postgres://itd:itd@postgres:5432/into_the_dark
+      VITE_DEV_API_TARGET: http://127.0.0.1:4000
+      VITE_WATCH_POLL: '1'
+      # npm reaches the registry through the host's proxy, if there is one.
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: localhost,127.0.0.1,::1,postgres
+    command:
+      - sh
+      - -c
+      - >-
+        npm ci --no-audit --no-fund &&
+        exec npx concurrently -k -n api,web -c cyan,magenta
+        "npm run dev -w @itd/api" "npm run dev -w @itd/web -- --host 0.0.0.0"
+    volumes:
+      - .:/app
+      - node-modules:/app/node_modules
+      - web-node-modules:/app/apps/web/node_modules
+      - api-node-modules:/app/apps/api/node_modules
+      - schema-node-modules:/app/packages/schema/node_modules
+      - logic-node-modules:/app/packages/game-logic/node_modules
+    ports:
+      - '0.0.0.0:${DEV_WEB_PORT:-3300}:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  node-modules:
+  web-node-modules:
+  api-node-modules:
+  schema-node-modules:
+  logic-node-modules:
