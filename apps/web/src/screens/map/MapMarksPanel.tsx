@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { MAP_LIMITS, type MapMarkDto, type ShapeKind } from '@itd/schema';
 import { useMapStore } from '../../store/useMapStore';
 import { GameIcon, ICON_GROUPS, type GameIconId } from '../../ui/GameIcon';
+import { IconTrash } from '../../ui/icons';
 import { MarkdownField, Switch } from '../../ui/forms';
-import { Button, Field, Input, SectionTitle } from '../../ui/primitives';
+import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
 import { t } from '../../i18n';
 import type { BoardMarkTool } from './MapBoard';
 
@@ -294,15 +295,16 @@ const MarkInspector: React.FC<{
     <section className="flex flex-col gap-3 rounded border border-line/70 bg-inset/50 p-3">
       <div className="flex items-center justify-between gap-2">
         <SectionTitle>Выбранная пометка</SectionTitle>
-        <Button
-          size="sm"
-          variant="danger"
+        <IconButton
+          label="Удалить пометку"
+          size={30}
+          className="text-danger hover:text-danger"
           onClick={async () => {
             if (await removeMark(partyId, mark.id)) onRemoved();
           }}
         >
-          Удалить
-        </Button>
+          <IconTrash width={16} height={16} />
+        </IconButton>
       </div>
 
       {mark.kind === 'label' && 'text' in mark.data && (

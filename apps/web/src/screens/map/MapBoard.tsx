@@ -152,6 +152,7 @@ export const MapBoard: React.FC<{
   markTool?: BoardMarkTool | null;
   selectedMarkId?: string | null;
   onMarkClick?: (mark: BoardMark) => void;
+  onRemoveMark?: (markId: string) => void;
   onMoveMark?: (markId: string, to: { x: number; y: number }) => void;
   onPlaceMarkAt?: (at: { x: number; y: number }) => void;
   onDrawComplete?: (points: { x: number; y: number }[]) => void;
@@ -185,6 +186,7 @@ export const MapBoard: React.FC<{
   markTool = null,
   selectedMarkId = null,
   onMarkClick,
+  onRemoveMark,
   onMoveMark,
   onPlaceMarkAt,
   onDrawComplete,
@@ -743,6 +745,12 @@ export const MapBoard: React.FC<{
                 'data-hidden': mark.hidden ? '' : undefined,
                 'data-selected': selected ? '' : undefined,
                 onClick: click,
+                onContextMenu: (event: React.MouseEvent) => {
+                  if (viewer !== 'master' || !onRemoveMark) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onRemoveMark(mark.id);
+                },
                 style: { cursor: markTool ? 'inherit' : 'pointer' },
               };
               if (mark.kind === 'drawing' && mark.points && mark.points.length >= 2) {
@@ -898,6 +906,12 @@ export const MapBoard: React.FC<{
                 } as React.CSSProperties
               }
               onPointerDown={onMarkDown(mark)}
+              onContextMenu={(event) => {
+                if (viewer !== 'master' || !onRemoveMark) return;
+                event.preventDefault();
+                event.stopPropagation();
+                onRemoveMark(mark.id);
+              }}
               title={mark.note ? 'Нажмите, чтобы открыть заметку' : undefined}
             >
               {mark.kind === 'icon' ? <GameIcon name={mark.icon} kind="item" /> : mark.text}

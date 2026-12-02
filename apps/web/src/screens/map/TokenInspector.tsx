@@ -3,8 +3,9 @@ import { MAP_LIMITS, type MapTokenDto, type PartyDto, type TokenCrop } from '@it
 import { api } from '../../data/api/client';
 import { reportMapError, useMapStore } from '../../store/useMapStore';
 import { GameIcon, type GameIconId } from '../../ui/GameIcon';
+import { IconTrash } from '../../ui/icons';
 import { Segmented, Switch } from '../../ui/forms';
-import { Button, Field, Input, SectionTitle } from '../../ui/primitives';
+import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
 
 const PROP_ICONS: { id: GameIconId; label: string }[] = [
   { id: 'open-treasure-chest', label: 'Сундук' },
@@ -69,15 +70,16 @@ export const TokenInspector: React.FC<{
             {kindLabel} · клетка {token.x + 1}:{token.y + 1}
           </div>
         </div>
-        <Button
-          size="sm"
-          variant="danger"
+        <IconButton
+          label="Убрать фишку с карты"
+          size={30}
+          className="text-danger hover:text-danger"
           onClick={async () => {
             if (await removeToken(party.id, token.id)) onRemoved();
           }}
         >
-          Убрать
-        </Button>
+          <IconTrash width={16} height={16} />
+        </IconButton>
       </div>
 
       <div className="flex flex-col gap-1.5">

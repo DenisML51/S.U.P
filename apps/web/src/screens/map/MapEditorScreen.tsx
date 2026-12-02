@@ -559,6 +559,7 @@ const MapCanvas: React.FC<{
   const update = useMapStore((s) => s.update);
   const moveToken = useMapStore((s) => s.moveToken);
   const updateMark = useMapStore((s) => s.updateMark);
+  const removeMark = useMapStore((s) => s.removeMark);
   const ping = useMapStore((s) => s.ping);
   const pings = useMapPings(map.id);
   const grid = draft ?? map.grid;
@@ -639,6 +640,7 @@ const MapCanvas: React.FC<{
         markTool={markTool}
         selectedMarkId={selectedMarkId}
         onMarkClick={onMarkClick}
+        onRemoveMark={(markId) => void removeMark(party.id, markId)}
         onMoveMark={(markId, to) => void updateMark(party.id, markId, to)}
         onPlaceMarkAt={onPlaceMarkAt}
         onDrawComplete={onDrawComplete}
