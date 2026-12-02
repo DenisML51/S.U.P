@@ -12,6 +12,7 @@ import {
   type PartyMapDto,
 } from '@itd/schema';
 import { api, assetUrl } from '../../data/api/client';
+import { useChatStore } from '../../store/useChatStore';
 import { useNavStore } from '../../store/useNavStore';
 import { useParty } from '../../store/usePartyStore';
 import {
@@ -27,6 +28,7 @@ import { GameIcon } from '../../ui/GameIcon';
 import { IconPrev, IconSettings } from '../../ui/icons';
 import { Button, Field, IconButton, Input, SectionTitle, Tabs } from '../../ui/primitives';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
+import { ChatPanel } from '../party/ChatPanel';
 import { MassDamageDialog } from '../party/MassDamageDialog';
 import { NpcDialog } from '../party/NpcDialog';
 import { StartCombatDialog } from '../party/StartCombatDialog';
@@ -115,13 +117,14 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
 }) => {
   const maps = usePartyMaps(party.id);
   const pendingTransfers = usePendingTriggerTransfers(party.id);
+  const unreadChat = useChatStore((s) => s.unread[party.id] ?? 0);
   const failed = useMapStore((s) => s.failed[party.id]);
   const undoDepth = useMapStore((s) => s.undoDepth[party.id] ?? 0);
   const userId = useSessionStore((s) => s.user?.id);
   const store = useMapStore.getState();
 
   const [openId, setOpenId] = useState<string | null>(null);
-  const [leftTab, setLeftTab] = useState<'maps' | 'combat'>('maps');
+  const [leftTab, setLeftTab] = useState<'maps' | 'combat' | 'chat'>('maps');
   const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'triggers' | 'fog' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
@@ -515,18 +518,27 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         <EmptyMaps onAdd={() => newFile.current?.click()} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="flex w-[15.5rem] shrink-0 flex-col border-r border-line/70 bg-surface/90">
+          <div
+            className={`flex shrink-0 flex-col border-r border-line/70 bg-surface/90 ${
+              leftTab === 'chat' ? 'w-[18rem]' : 'w-[15.5rem]'
+            }`}
+          >
             <div className="border-b border-line/60 px-2.5 pt-2.5">
               <Tabs
                 label="Левая панель карты"
                 value={leftTab}
-                onChange={(v) => setLeftTab(v as 'maps' | 'combat')}
+                onChange={(v) => setLeftTab(v as 'maps' | 'combat' | 'chat')}
                 items={[
                   { id: 'maps', label: 'Карты', count: maps.length },
                   {
                     id: 'combat',
                     label: party.combat ? 'Бой ●' : 'Бой',
                     count: party.combat ? party.combat.combatants.length : undefined,
+                  },
+                  {
+                    id: 'chat',
+                    label: 'Чат',
+                    count: unreadChat > 0 ? unreadChat : undefined,
                   },
                 ]}
               />
@@ -551,7 +563,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 onDropPayload={onDropOnShelf}
                 onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
               />
-            ) : (
+            ) : leftTab === 'combat' ? (
               <MapCombatSidebar
                 party={party}
                 onStartCombat={() => setStartCombatOpen(true)}
@@ -572,6 +584,10 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   }
                 }}
               />
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col p-2.5">
+                <ChatPanel party={party} userId={userId} />
+              </div>
             )}
           </div>
           <MapCanvas
