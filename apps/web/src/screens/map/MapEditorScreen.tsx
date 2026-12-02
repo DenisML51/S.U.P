@@ -26,11 +26,14 @@ import { useSessionStore } from '../../store/useSessionStore';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { GameIcon } from '../../ui/GameIcon';
 import { IconPrev, IconSettings } from '../../ui/icons';
-import { Button, Field, IconButton, Input, SectionTitle, Tabs } from '../../ui/primitives';
+import { Button, Field, IconButton, Input, SectionTitle, Tabs, cx } from '../../ui/primitives';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
 import { ChatPanel } from '../party/ChatPanel';
+import { DiceLog } from '../party/DiceLog';
 import { MassDamageDialog } from '../party/MassDamageDialog';
+import { MasterDiceDialog } from '../party/MasterDiceDialog';
 import { NpcDialog } from '../party/NpcDialog';
+import { RollCallDialog } from '../party/RollCallDialog';
 import { StartCombatDialog } from '../party/StartCombatDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
@@ -585,9 +588,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 }}
               />
             ) : (
-              <div className="flex min-h-0 flex-1 flex-col p-2.5">
-                <ChatPanel party={party} userId={userId} />
-              </div>
+              <MapTableSidebar party={party} userId={userId} />
             )}
           </div>
           <MapCanvas
@@ -992,6 +993,87 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         />
       )}
     </SettingScope>
+  );
+};
+
+const MapTableSidebar: React.FC<{ party: PartyDto; userId: string | undefined }> = ({ party, userId }) => {
+  const [tab, setTab] = useState<'chat' | 'dice' | 'seats'>('chat');
+  const [diceOpen, setDiceOpen] = useState(false);
+  const [callRollOpen, setCallRollOpen] = useState(false);
+  const unread = useChatStore((s) => s.unread[party.id] ?? 0);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-2.5 pb-2.5 pt-2">
+      <Tabs
+        label="Стол"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'chat', label: 'Чат', count: unread > 0 ? unread : undefined },
+          { id: 'dice', label: 'Кубы' },
+          { id: 'seats', label: 'За столом', count: party.members.length },
+        ]}
+      />
+      <div className="mt-2.5 flex min-h-0 flex-1 flex-col">
+        {tab === 'chat' ? (
+          <ChatPanel party={party} userId={userId} />
+        ) : tab === 'dice' ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="secondary" className="flex-1" onClick={() => setDiceOpen(true)}>
+                Кубы
+              </Button>
+              {party.sessionStartedAt && (
+                <Button size="sm" variant="ghost" className="flex-1" onClick={() => setCallRollOpen(true)}>
+                  Попросить бросок
+                </Button>
+              )}
+            </div>
+            <DiceLog party={party} userId={userId} />
+          </div>
+        ) : (
+          <div className="ui-scroll -mr-1 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+            {party.members.map((member) => (
+              <div key={member.userId} className="ui-party-row flex items-center gap-2.5 px-1.5 py-1.5">
+                <span
+                  className={cx(
+                    'ui-display relative grid h-8 w-8 shrink-0 place-items-center rounded-full bg-inset text-xs',
+                    member.online ? 'text-frame-bright' : 'text-ink-faint',
+                  )}
+                  title={member.online ? 'В сети' : 'Не в сети'}
+                >
+                  {member.displayName.charAt(0).toUpperCase()}
+                  <span
+                    aria-hidden
+                    className={cx(
+                      'absolute -bottom-px -right-px h-2.5 w-2.5 rounded-full border-2 border-bg-deep',
+                      member.online ? 'bg-success shadow-[0_0_6px_rgb(var(--c-success)/0.8)]' : 'bg-ink-faint/50',
+                    )}
+                  />
+                </span>
+                <span className={cx('min-w-0 flex-1', !member.online && 'opacity-60')}>
+                  <span className="sr-only">{member.online ? 'В сети: ' : 'Не в сети: '}</span>
+                  <span className="block truncate text-xs text-ink">
+                    {member.displayName}
+                    {member.userId === userId && <span className="text-ink-faint"> · вы</span>}
+                  </span>
+                  <span className="block truncate text-[11px] text-ink-faint">
+                    {member.role === 'master'
+                      ? 'мастер'
+                      : party.heroes
+                          .filter((hero) => hero.ownerId === member.userId)
+                          .map((hero) => hero.name)
+                          .join(', ') || 'без героя'}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {diceOpen && <MasterDiceDialog open party={party} onClose={() => setDiceOpen(false)} />}
+      {callRollOpen && <RollCallDialog open party={party} onClose={() => setCallRollOpen(false)} />}
+    </div>
   );
 };
 
