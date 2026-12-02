@@ -30,14 +30,15 @@ export class PartyAccess {
 
   /**
    * `openTable`: between sessions players may not do this (only leave, or take their hero away);
-   * the master always may.
+   * the master always may. `event`: what the members are told; map edits say `party.maps`, so a
+   * dragged grid slider does not make every device fetch the whole table again.
    */
   async change<T>(
     userId: string,
     partyId: string,
     need: 'member' | 'master',
     run: (context: PartyContext) => Promise<T>,
-    { openTable = true }: { openTable?: boolean } = {},
+    { openTable = true, event = 'party.changed' }: { openTable?: boolean; event?: 'party.changed' | 'party.maps' } = {},
   ): Promise<T> {
     const { result, audience } = await this.db.transaction(async (tx) => {
       const [party] = await tx.select().from(parties).where(eq(parties.id, partyId)).for('update');
@@ -56,7 +57,8 @@ export class PartyAccess {
       await tx.update(parties).set({ updatedAt: new Date() }).where(eq(parties.id, partyId));
       return { result, audience: members.map((member) => member.userId) };
     });
-    this.announce(partyId, audience);
+    if (event === 'party.maps') this.notifier.publish([...new Set(audience)], { type: 'party.maps', partyId });
+    else this.announce(partyId, audience);
     return result;
   }
 

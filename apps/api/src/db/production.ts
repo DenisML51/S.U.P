@@ -49,7 +49,7 @@ export async function prepareProductionDatabase(database: DatabaseConnection, ad
     await tx`
       grant select, insert, update, delete on
         assets, character_revisions, characters, party_combatants, party_combats, party_heroes,
-        party_members, party_messages, party_npcs, party_rolls, parties, refresh_tokens, user_presence
+        party_maps, party_members, party_messages, party_npcs, party_rolls, parties, refresh_tokens, user_presence
       to itd_api
     `;
     await tx`grant select, update (display_name, password_hash, change_counter, updated_at) on users to itd_api`;

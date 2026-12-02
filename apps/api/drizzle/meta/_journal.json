@@ -120,6 +120,13 @@
       "when": 1793103321725,
       "tag": "0016_retire_high_fantasy",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796182963467,
+      "tag": "0017_party_maps",
+      "breakpoints": true
     }
   ]
 }

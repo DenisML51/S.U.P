@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { CharacterSummary, NpcCocStats, NpcDndAttack, TableCheck, TableDie } from '@itd/schema';
+import type { CharacterSummary, MapCell, MapGrid, NpcCocStats, NpcDndAttack, TableCheck, TableDie } from '@itd/schema';
 import {
   type AnyPgColumn,
   bigint,
@@ -246,6 +246,34 @@ export const partyNpcs = pgTable(
   (t) => [index('party_npcs_party_id_idx').on(t.partyId)],
 );
 
+/**
+ * A party's map: a picture with a grid. Its size is the picture's, copied here so the grid can be
+ * checked without reading the image. A picture deleted by its owner leaves the map without one.
+ */
+export const partyMaps = pgTable(
+  'party_maps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** The smaller line of the location title (the region, a date). */
+    subtitle: text('subtitle').notNull().default(''),
+    imageAssetId: uuid('image_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    grid: jsonb('grid').$type<MapGrid>().notNull(),
+    /** Where heroes moved onto the map stand first; `null`: the middle. */
+    entry: jsonb('entry').$type<MapCell>(),
+    /** Place in the master's shelf of maps. */
+    position: integer('position').notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('party_maps_party_id_idx').on(t.partyId, t.position)],
+);
+
 /** The party's fight, while one goes on. */
 export const partyCombats = pgTable('party_combats', {
   partyId: uuid('party_id')
@@ -333,3 +361,4 @@ export type RefreshTokenRow = typeof refreshTokens.$inferSelect;
 export type CharacterRow = typeof characters.$inferSelect;
 export type PartyRow = typeof parties.$inferSelect;
 export type PartyNpcRow = typeof partyNpcs.$inferSelect;
+export type PartyMapRow = typeof partyMaps.$inferSelect;

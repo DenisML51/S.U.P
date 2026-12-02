@@ -188,6 +188,8 @@ export type WsServerMessage =
   | { type: 'characters.changed'; cursor: string; originSessionId: string | null }
   /** Something in a party changed (or the viewer left it): fetch it again. */
   | { type: 'party.changed'; partyId: string }
+  /** A party's maps changed: fetch them again (kept apart from `party.changed`: map edits are frequent). */
+  | { type: 'party.maps'; partyId: string }
   /** A message for this user at a party's table (public, or private to them). */
   | { type: 'party.message'; partyId: string; message: PartyMessageDto }
   /** Dice thrown at a party's table, for this user's screens (see `TableRollRequestSchema`). */

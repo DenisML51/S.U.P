@@ -1,4 +1,4 @@
-import { ErrorCode } from '@itd/schema';
+import { ErrorCode, MAP_LIMITS } from '@itd/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import sharp, { type OutputInfo } from 'sharp';
 import type { Database } from '../../db/client';
@@ -27,19 +27,44 @@ export interface StoredAsset {
 
 export const assetUrl = (id: string) => `/api/assets/${id}`;
 
+class MapTooLarge extends Error {
+  constructor(
+    readonly width: number,
+    readonly height: number,
+  ) {
+    super('map too large');
+  }
+}
+
 export class AssetsService {
   constructor(private readonly db: Database) {}
 
-  /** Normalises an uploaded image (orientation, size, WebP) and stores it for the user. */
-  async upload(userId: string, input: Buffer): Promise<AssetDto> {
+  /**
+   * Normalises an uploaded image (orientation, WebP) and stores it for the user. Art is shrunk to
+   * fit; a map keeps its size, since its grid is drawn in its pixels, and one larger than a map may
+   * be is refused: the master splits or shrinks it, the server does not guess how.
+   */
+  async upload(userId: string, input: Buffer, purpose: 'art' | 'map' = 'art'): Promise<AssetDto> {
     let image: { data: Buffer; info: OutputInfo };
     try {
-      image = await sharp(input, { failOn: 'error', limitInputPixels: 64_000_000 })
-        .rotate()
-        .resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: WEBP_QUALITY })
-        .toBuffer({ resolveWithObject: true });
-    } catch {
+      const source = sharp(input, { failOn: 'error', limitInputPixels: 64_000_000 }).rotate();
+      if (purpose === 'map') {
+        const { width = 0, height = 0, orientation = 1 } = await sharp(input, { limitInputPixels: 64_000_000 }).metadata();
+        // EXIF orientations 5–8 turn the picture on its side.
+        const [w, h] = orientation >= 5 ? [height, width] : [width, height];
+        if (Math.max(w, h) > MAP_LIMITS.maxSide) throw new MapTooLarge(w, h);
+      } else {
+        source.resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: 'inside', withoutEnlargement: true });
+      }
+      image = await source.webp({ quality: WEBP_QUALITY }).toBuffer({ resolveWithObject: true });
+    } catch (error) {
+      if (error instanceof MapTooLarge)
+        throw new AppError(
+          400,
+          ErrorCode.validation,
+          `Карта ${error.width}×${error.height} px больше предела ${MAP_LIMITS.maxSide} px по длинной стороне. Разделите её на части или уменьшите.`,
+          { width: error.width, height: error.height, maxSide: MAP_LIMITS.maxSide },
+        );
       throw new AppError(400, ErrorCode.validation, 'Файл не является поддерживаемым изображением');
     }
 
@@ -71,7 +96,7 @@ export class AssetsService {
   }
 
   /**
-   * Deletes uploads no character, restore point, party cover or NPC refers to. Referenced ids are read from the
+   * Deletes uploads no character, restore point, party cover, NPC or map refers to. Referenced ids are read from the
    * documents themselves, so the documents stay the single source of truth.
    */
   async collectGarbage(): Promise<number> {
@@ -90,6 +115,7 @@ export class AssetsService {
         )
         AND NOT EXISTS (SELECT 1 FROM parties p WHERE p.cover_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM party_npcs n WHERE n.portrait_asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM party_maps m WHERE m.image_asset_id = a.id)
     `);
     return result.count ?? 0;
   }
