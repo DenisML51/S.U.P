@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { ATTRIBUTES_LIST, SKILLS_LIST } from '@itd/game-logic';
 import {
   MAP_LIMITS,
   type MapTriggerAction,
@@ -7,8 +8,9 @@ import {
   type RollCallKind,
 } from '@itd/schema';
 import { useMapStore } from '../../store/useMapStore';
-import { IconTrash } from '../../ui/icons';
-import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
+import { Segmented, Select, Switch } from '../../ui/forms';
+import { IconAdvantage, IconDice, IconDisadvantage, IconTrash } from '../../ui/icons';
+import { Button, Field, IconButton, Input, SectionTitle, TextArea } from '../../ui/primitives';
 
 const ACTION_KIND_LABEL: Record<MapTriggerAction['kind'], string> = {
   title: 'Титр локации',
@@ -17,12 +19,15 @@ const ACTION_KIND_LABEL: Record<MapTriggerAction['kind'], string> = {
   transfer: 'Перенос на карту',
 };
 
-const ROLL_KIND_LABEL: Record<RollCallKind, string> = {
-  skill: 'Навык',
-  ability: 'Характеристика',
-  save: 'Спасбросок',
-  plain: 'Свободный',
-};
+const ROLL_KIND_OPTIONS: { value: RollCallKind; label: string }[] = [
+  { value: 'save', label: 'Спасбросок' },
+  { value: 'ability', label: 'Характеристика' },
+  { value: 'skill', label: 'Навык' },
+  { value: 'plain', label: 'Свободный' },
+];
+
+const ATTRIBUTE_OPTIONS = ATTRIBUTES_LIST.map((a) => ({ value: a.id, label: a.name }));
+const SKILL_OPTIONS = SKILLS_LIST.map((s) => ({ value: s.id, label: s.name }));
 
 /**
  * Master's Triggers tab: draw rectangular cell regions on the map and attach automatic actions
@@ -156,6 +161,7 @@ const TriggerEditor: React.FC<{
   }, [trigger]);
 
   const otherMapId = maps.find((m) => m.id !== trigger.mapId)?.id ?? maps[0]?.id ?? '';
+  const mapOptions = maps.map((m) => ({ value: m.id, label: m.name }));
 
   const addAction = (kind: MapTriggerAction['kind']) => {
     if (actions.length >= MAP_LIMITS.triggerActions) return;
@@ -164,7 +170,10 @@ const TriggerEditor: React.FC<{
     } else if (kind === 'text') {
       setActions([...actions, { kind: 'text', title: name || 'Событие', body: '' }]);
     } else if (kind === 'roll') {
-      setActions([...actions, { kind: 'roll', rollKind: 'skill', key: null, title: 'Проверка', target: 12, mode: 'normal' }]);
+      setActions([
+        ...actions,
+        { kind: 'roll', rollKind: 'save', key: 'dexterity', title: '', target: 12, mode: 'normal' },
+      ]);
     } else if (kind === 'transfer' && otherMapId) {
       setActions([...actions, { kind: 'transfer', targetMapId: otherMapId, confirm: false }]);
     }
@@ -190,7 +199,9 @@ const TriggerEditor: React.FC<{
         width: Math.max(1, width),
         height: Math.max(1, height),
         repeat,
-        actions: actions.filter((a) => (a.kind === 'text' ? a.body.trim().length > 0 : a.kind === 'title' ? a.title.trim().length > 0 : true)),
+        actions: actions.filter((a) =>
+          a.kind === 'text' ? a.body.trim().length > 0 : a.kind === 'title' ? a.title.trim().length > 0 : true,
+        ),
       });
     } finally {
       setSaving(false);
@@ -225,10 +236,11 @@ const TriggerEditor: React.FC<{
         </Field>
       </div>
 
-      <label className="flex items-center gap-2 text-xs text-ink">
-        <input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} />
-        Повторять срабатывание при каждом входе
-      </label>
+      <Switch
+        checked={repeat}
+        onChange={setRepeat}
+        label="Повторять срабатывание при каждом входе"
+      />
 
       {!repeat && trigger.firedFor.length > 0 && (
         <div className="flex items-center justify-between gap-2 rounded bg-bg/50 px-2 py-1 text-xs text-ink-muted">
@@ -259,7 +271,7 @@ const TriggerEditor: React.FC<{
         </div>
 
         {actions.map((action, idx) => (
-          <div key={idx} className="flex flex-col gap-2 rounded border border-line/60 bg-bg/50 p-2">
+          <div key={idx} className="flex flex-col gap-2 rounded border border-line/60 bg-bg/50 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-frame-bright">
                 {ACTION_KIND_LABEL[action.kind]}
@@ -299,9 +311,8 @@ const TriggerEditor: React.FC<{
                   maxLength={MAP_LIMITS.name}
                   onChange={(e) => updateAction(idx, { ...action, title: e.target.value })}
                 />
-                <textarea
+                <TextArea
                   rows={3}
-                  className="ui-input w-full resize-y text-xs"
                   placeholder="Описание для игрока (поддерживается Markdown)…"
                   maxLength={MAP_LIMITS.triggerText}
                   value={action.body}
@@ -312,30 +323,45 @@ const TriggerEditor: React.FC<{
 
             {action.kind === 'roll' && (
               <>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    className="ui-input py-1 text-xs"
-                    value={action.rollKind}
-                    onChange={(e) => updateAction(idx, { ...action, rollKind: e.target.value as RollCallKind })}
-                  >
-                    {(Object.keys(ROLL_KIND_LABEL) as RollCallKind[]).map((k) => (
-                      <option key={k} value={k}>
-                        {ROLL_KIND_LABEL[k]}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="ui-input py-1 text-xs"
-                    value={action.mode}
-                    onChange={(e) =>
-                      updateAction(idx, { ...action, mode: e.target.value as 'normal' | 'advantage' | 'disadvantage' })
-                    }
-                  >
-                    <option value="normal">Обычный</option>
-                    <option value="advantage">Преимущество</option>
-                    <option value="disadvantage">Помеха</option>
-                  </select>
-                </div>
+                <Select<RollCallKind>
+                  value={action.rollKind}
+                  options={ROLL_KIND_OPTIONS}
+                  onChange={(rollKind) => {
+                    const nextKey =
+                      rollKind === 'plain'
+                        ? null
+                        : rollKind === 'skill'
+                          ? (SKILLS_LIST.some((s) => s.id === action.key) ? action.key : 'perception')
+                          : (ATTRIBUTES_LIST.some((a) => a.id === action.key) ? action.key : 'dexterity');
+                    updateAction(idx, { ...action, rollKind, key: nextKey });
+                  }}
+                />
+                {(action.rollKind === 'save' || action.rollKind === 'ability') && (
+                  <Select
+                    value={action.key ?? 'dexterity'}
+                    options={ATTRIBUTE_OPTIONS}
+                    placeholder="Выберите характеристику"
+                    onChange={(key) => updateAction(idx, { ...action, key })}
+                  />
+                )}
+                {action.rollKind === 'skill' && (
+                  <Select
+                    value={action.key ?? 'perception'}
+                    options={SKILL_OPTIONS}
+                    placeholder="Выберите навык"
+                    onChange={(key) => updateAction(idx, { ...action, key })}
+                  />
+                )}
+                <Segmented<'normal' | 'advantage' | 'disadvantage'>
+                  label="Режим броска"
+                  value={action.mode}
+                  onChange={(mode) => updateAction(idx, { ...action, mode })}
+                  options={[
+                    { value: 'disadvantage', title: 'Помеха', label: <IconDisadvantage width={16} height={16} />, tone: 'danger' },
+                    { value: 'normal', title: 'Обычный', label: <IconDice width={16} height={16} /> },
+                    { value: 'advantage', title: 'Преимущество', label: <IconAdvantage width={16} height={16} />, tone: 'success' },
+                  ]}
+                />
                 <div className="grid grid-cols-3 gap-1.5">
                   <div className="col-span-2">
                     <Input
@@ -364,25 +390,17 @@ const TriggerEditor: React.FC<{
 
             {action.kind === 'transfer' && (
               <>
-                <select
-                  className="ui-input py-1 text-xs"
+                <Select
                   value={action.targetMapId}
-                  onChange={(e) => updateAction(idx, { ...action, targetMapId: e.target.value })}
-                >
-                  {maps.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-                <label className="flex items-center gap-2 text-xs text-ink">
-                  <input
-                    type="checkbox"
-                    checked={action.confirm}
-                    onChange={(e) => updateAction(idx, { ...action, confirm: e.target.checked })}
-                  />
-                  С подтверждением мастера
-                </label>
+                  options={mapOptions}
+                  placeholder="Выберите карту"
+                  onChange={(targetMapId) => updateAction(idx, { ...action, targetMapId })}
+                />
+                <Switch
+                  checked={action.confirm}
+                  onChange={(confirm) => updateAction(idx, { ...action, confirm })}
+                  label="С подтверждением мастера"
+                />
               </>
             )}
           </div>

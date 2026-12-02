@@ -2259,5 +2259,12 @@
   "Введите заголовок титра": "Enter a title heading",
   "Введите текст": "Enter text",
   "Выберите карту": "Choose a map",
-  "Назовите триггер": "Name the trigger"
+  "Назовите триггер": "Name the trigger",
+  "Выберите характеристику": "Choose an ability",
+  "Выберите навык": "Choose a skill",
+  "Преим.": "Adv.",
+  "Проверка навыка": "Skill check",
+  "Отложенные броски": "Deferred rolls",
+  "(СЛ {0})": "(DC {0})",
+  "Открыть лист персонажа": "Open character sheet"
 }

@@ -631,10 +631,26 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 if (v !== 'triggers') setTriggerDraw(false);
               }}
               items={[
-                { id: 'tokens', label: 'Фишки' },
-                { id: 'marks', label: 'Пометки' },
-                { id: 'triggers', label: 'Триггеры' },
-                { id: 'map', label: 'Карта' },
+                {
+                  id: 'tokens',
+                  title: 'Фишки',
+                  label: <GameIcon name="crossed-swords" kind="item" size={18} />,
+                },
+                {
+                  id: 'marks',
+                  title: 'Пометки',
+                  label: <GameIcon name="feather" kind="item" size={18} />,
+                },
+                {
+                  id: 'triggers',
+                  title: 'Триггеры',
+                  label: <GameIcon name="power-lightning" kind="item" size={18} />,
+                },
+                {
+                  id: 'map',
+                  title: 'Карта',
+                  label: <GameIcon name="compass" kind="item" size={18} />,
+                },
               ]}
             />
             {panelTab === 'tokens' ? (

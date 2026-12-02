@@ -204,6 +204,13 @@ const CombatHud: React.FC<{
     </div>
   );
 
+  const goTable = party
+    ? () => {
+        goToCharacterList();
+        go({ screen: 'party', partyId: party.id });
+      }
+    : undefined;
+
   if (!desktop)
     return (
       <NarrowHud
@@ -213,6 +220,8 @@ const CombatHud: React.FC<{
         chat={party && <CombatChat party={party} userId={userId} />}
         stats={stats}
         hotbar={hotbar}
+        onBack={goTable ?? (() => setViewMode('tabs'))}
+        backLabel={goTable ? 'К столу' : 'К листу'}
         onSheet={() => setViewMode('tabs')}
         onDice={() => dialogs.open({ kind: 'dice' })}
         onOpenSettings={onOpenSettings}
@@ -232,14 +241,19 @@ const CombatHud: React.FC<{
             variant="ghost"
             size="sm"
             icon={<IconPrev width={16} height={16} />}
-            onClick={() => setViewMode('tabs')}
+            onClick={goTable ?? (() => setViewMode('tabs'))}
           >
-            Лист
+            {goTable ? 'К столу' : 'Лист'}
           </Button>
-          <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => setViewMode('tabs')}
+            title="Открыть лист персонажа"
+            className="min-w-0 text-left transition hover:opacity-80"
+          >
             <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
             <div className="text-xs text-ink-faint">{character.level} уровень</div>
-          </div>
+          </button>
         </div>
         <div className="pointer-events-auto absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
         <div className="pointer-events-auto ml-auto flex items-center gap-1">
@@ -326,10 +340,12 @@ const NarrowHud: React.FC<{
   chat: React.ReactNode;
   stats: React.ReactNode;
   hotbar: React.ReactNode;
+  onBack: () => void;
+  backLabel: string;
   onSheet: () => void;
   onDice: () => void;
   onOpenSettings: () => void;
-}> = ({ character, fight, toTable, chat, stats, hotbar, onSheet, onDice, onOpenSettings }) => {
+}> = ({ character, fight, toTable, chat, stats, hotbar, onBack, backLabel, onSheet, onDice, onOpenSettings }) => {
   const [log, setLog] = useState(false);
   return (
     <motion.div
@@ -339,13 +355,18 @@ const NarrowHud: React.FC<{
       transition={ENTER}
     >
       <header className="flex shrink-0 items-center gap-1 border-b border-line/70 bg-bg/60 px-4 py-1.5 backdrop-blur-sm">
-        <IconButton label="К листу" size={40} onClick={onSheet} className="-ml-2 shrink-0">
+        <IconButton label={backLabel} size={40} onClick={onBack} className="-ml-2 shrink-0">
           <IconPrev width={20} height={20} />
         </IconButton>
-        <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          onClick={onSheet}
+          title="Открыть лист персонажа"
+          className="min-w-0 flex-1 text-left transition hover:opacity-80"
+        >
           <div className="ui-display truncate text-lg leading-tight text-ink">{character.name}</div>
           <div className="text-xs text-ink-faint">{character.level} уровень</div>
-        </div>
+        </button>
         <IconButton label="Журнал боя" size={40} onClick={() => setLog(true)} className="shrink-0">
           <IconHistory width={20} height={20} />
         </IconButton>
