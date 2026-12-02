@@ -124,6 +124,8 @@ export interface CombatantEntry extends TurnEntry {
   down: boolean;
   /** Feet moved in the current turn. */
   moved: number;
+  /** Whether the combatant took Dash in the current turn. */
+  dashed: boolean;
 }
 
 /** An investigator's best fighting or firearms skill: breaks a tie of DEX. */
@@ -145,6 +147,7 @@ export async function combatantsOf(db: Executor, partyId: string): Promise<Comba
       npcId: partyCombatants.npcId,
       initiative: partyCombatants.initiative,
       moved: partyCombatants.moved,
+      dashed: partyCombatants.dashed,
       joinedAt: partyCombatants.joinedAt,
       ownerId: partyHeroes.userId,
       heroInitiative: sql<number | null>`(${characters.summary} ->> 'initiative')::int`,
@@ -425,6 +428,7 @@ function combatantDto(
       initiative: entry.initiative,
       controlled: isMaster || own,
       moved: entry.moved,
+      dashed: entry.dashed,
       vitals:
         isMaster || own
           ? {
@@ -451,6 +455,7 @@ function combatantDto(
     initiative: entry.initiative,
     controlled: isMaster,
     moved: entry.moved,
+    dashed: entry.dashed,
     vitals: isMaster
       ? { currentHP: npc.currentHp, maxHP: npc.maxHp, tempHP: 0, armorClass: npc.armorClass, conditions: npc.conditions ?? [] }
       : null,

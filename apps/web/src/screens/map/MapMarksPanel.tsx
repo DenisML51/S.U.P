@@ -56,6 +56,7 @@ export const MapMarksPanel: React.FC<{
   onSelectTool: (toolId: string | null, nextDraft?: Partial<MarkToolDraft>) => void;
   onDraftChange: (patch: Partial<MarkToolDraft>) => void;
   onSelectMark: (markId: string | null) => void;
+  onFocusMark?: (mark: MapMarkDto) => void;
 }> = ({
   partyId,
   marks,
@@ -67,6 +68,7 @@ export const MapMarksPanel: React.FC<{
   onSelectTool,
   onDraftChange,
   onSelectMark,
+  onFocusMark,
 }) => {
   const [iconQuery, setIconQuery] = useState('');
   const needle = iconQuery.trim().toLowerCase();
@@ -264,7 +266,10 @@ export const MapMarksPanel: React.FC<{
                 <li key={mark.id}>
                   <button
                     type="button"
-                    onClick={() => onSelectMark(mark.id)}
+                    onClick={() => {
+                      onSelectMark(mark.id);
+                      onFocusMark?.(mark);
+                    }}
                     className={`flex w-full items-center justify-between gap-2 rounded border px-2.5 py-1.5 text-left text-xs transition ${
                       selectedMark?.id === mark.id
                         ? 'border-frame-bright bg-frame/20 text-ink'
@@ -356,6 +361,81 @@ const MarkInspector: React.FC<{
         onChange={(hidden) => void updateMark(partyId, mark.id, { hidden })}
         label="Видно только мастеру"
       />
+
+      {/* Style editing for existing marks (color, scale/stroke/opacity) */}
+      <div className="flex flex-col gap-2 border-t border-line/50 pt-2">
+        <div className="flex items-center gap-1.5">
+          {MARK_COLORS.map((hex) => (
+            <button
+              key={hex}
+              type="button"
+              onClick={() => void updateMark(partyId, mark.id, { data: { ...mark.data, color: hex } })}
+              className={`h-5 w-5 rounded-full border transition ${
+                'color' in mark.data && mark.data.color.toLowerCase() === hex
+                  ? 'scale-110 border-frame-bright ring-2 ring-frame-bright/40'
+                  : 'border-line/80 hover:scale-105'
+              }`}
+              style={{ backgroundColor: hex }}
+              aria-label={hex}
+            />
+          ))}
+          {'color' in mark.data && (
+            <input
+              type="color"
+              value={mark.data.color}
+              onChange={(e) => void updateMark(partyId, mark.id, { data: { ...mark.data, color: e.target.value } })}
+              className="ml-auto h-5 w-7 cursor-pointer bg-transparent"
+              title="Свой цвет"
+            />
+          )}
+        </div>
+        {(mark.kind === 'icon' || mark.kind === 'label') && 'size' in mark.data && (
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            <span>Масштаб ({mark.data.size.toFixed(1)}×)</span>
+            <input
+              type="range"
+              min={0.6}
+              max={2.5}
+              step={0.1}
+              value={mark.data.size}
+              onChange={(e) => void updateMark(partyId, mark.id, { data: { ...mark.data, size: Number(e.target.value) } })}
+              className="ui-range w-full"
+            />
+          </label>
+        )}
+        {(mark.kind === 'drawing' || mark.kind === 'shape') && 'strokeWidth' in mark.data && (
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            <span>Толщина ({mark.data.strokeWidth} px)</span>
+            <input
+              type="range"
+              min={1}
+              max={16}
+              step={1}
+              value={mark.data.strokeWidth}
+              onChange={(e) =>
+                void updateMark(partyId, mark.id, { data: { ...mark.data, strokeWidth: Number(e.target.value) } })
+              }
+              className="ui-range w-full"
+            />
+          </label>
+        )}
+        {mark.kind === 'shape' && 'opacity' in mark.data && (
+          <label className="flex flex-col gap-1 text-xs text-ink-muted">
+            <span>Заливка ({Math.round(mark.data.opacity * 100)}%)</span>
+            <input
+              type="range"
+              min={10}
+              max={80}
+              step={5}
+              value={Math.round(mark.data.opacity * 100)}
+              onChange={(e) =>
+                void updateMark(partyId, mark.id, { data: { ...mark.data, opacity: Number(e.target.value) / 100 } })
+              }
+              className="ui-range w-full"
+            />
+          </label>
+        )}
+      </div>
 
       <Field label="Заметка по клику">
         {(props) => (

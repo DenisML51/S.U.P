@@ -232,12 +232,12 @@ const Table: React.FC<{ party: PartyDto; onOpenSettings: () => void; onHome: () 
                   Начать<span className="max-sm:hidden"> сессию</span>
                 </Button>
               ))}
-            {isMaster && (
+            {isMaster && party.rules !== 'coc7' && party.combatRules !== 'coc7' && (
               <IconButton label="Карты" onClick={() => go({ screen: 'party-maps', partyId: party.id })}>
                 <GameIcon name="compass" kind="item" size={20} />
               </IconButton>
             )}
-            {!isMaster && party.sessionStartedAt && myHeroes[0] && (
+            {!isMaster && party.sessionStartedAt && myHeroes[0] && party.rules !== 'coc7' && party.combatRules !== 'coc7' && (
               <IconButton
                 label="Карта"
                 onClick={() => void loadCharacter(myHeroes[0]!.characterId, 'hotbar')}

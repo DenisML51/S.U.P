@@ -327,6 +327,7 @@ export const TraitSchema = passthroughObject({
   name: shortText,
   description: longTextOr(),
   iconName: optionalShortText,
+  color: optionalShortText,
   /** Id of the preset feature that wrote this entry; such entries are rebuilt from the build. */
   grant: optionalShortText,
 });

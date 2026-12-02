@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MAP_LIMITS, npcMinHP, type MapTokenDto, type PartyDto, type TokenCrop } from '@itd/schema';
+import { CONDITIONS } from '@itd/game-logic';
+import { MAP_LIMITS, npcMinHP, type MapLight, type MapTokenDto, type PartyDto, type TokenCrop } from '@itd/schema';
 import { api } from '../../data/api/client';
 import { reportMapError, useMapStore } from '../../store/useMapStore';
 import { usePartyStore } from '../../store/usePartyStore';
@@ -98,8 +99,10 @@ export const QuickHpControl: React.FC<{
 export const TokenInspector: React.FC<{
   party: PartyDto;
   token: MapTokenDto;
+  attachedLight?: MapLight | null;
+  onSetAttachedLight?: (light: { brightFeet: number; dimFeet: number; color: string } | null) => void;
   onRemoved: () => void;
-}> = ({ party, token, onRemoved }) => {
+}> = ({ party, token, attachedLight = null, onSetAttachedLight, onRemoved }) => {
   const updateToken = useMapStore((s) => s.updateToken);
   const removeToken = useMapStore((s) => s.removeToken);
   const updateNpc = usePartyStore((s) => s.updateNpc);
@@ -164,16 +167,87 @@ export const TokenInspector: React.FC<{
       )}
 
       {npc && (
-        <QuickHpControl
-          currentHP={npc.currentHP}
-          maxHP={npc.maxHP}
-          armorClass={npc.armorClass}
-          onDelta={(delta) => {
-            const floor = npcMinHP(coc || Boolean(npc.coc));
-            const nextHP = Math.max(floor, Math.min(npc.maxHP, npc.currentHP + delta));
-            if (nextHP !== npc.currentHP) void updateNpc(party.id, npc.id, { currentHP: nextHP });
-          }}
-        />
+        <>
+          <QuickHpControl
+            currentHP={npc.currentHP}
+            maxHP={npc.maxHP}
+            armorClass={npc.armorClass}
+            onDelta={(delta) => {
+              const floor = npcMinHP(coc || Boolean(npc.coc));
+              const nextHP = Math.max(floor, Math.min(npc.maxHP, npc.currentHP + delta));
+              if (nextHP !== npc.currentHP) void updateNpc(party.id, npc.id, { currentHP: nextHP });
+            }}
+          />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] uppercase tracking-[0.16em] text-ink-faint">Состояния</span>
+            <div className="flex flex-wrap gap-1">
+              {CONDITIONS.map((cond) => {
+                const active = npc.conditions.includes(cond.id);
+                return (
+                  <button
+                    key={cond.id}
+                    type="button"
+                    onClick={() => {
+                      const next = active
+                        ? npc.conditions.filter((x) => x !== cond.id)
+                        : [...npc.conditions, cond.id];
+                      void updateNpc(party.id, npc.id, { conditions: next });
+                    }}
+                    className={`rounded border px-1.5 py-0.5 text-[10px] transition ${
+                      active
+                        ? 'border-frame-bright bg-frame/25 text-ink'
+                        : 'border-line/50 bg-bg/40 text-ink-faint hover:border-frame/60 hover:text-ink'
+                    }`}
+                  >
+                    {cond.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      )}
+
+      {onSetAttachedLight && (
+        <div className="flex flex-col gap-1.5 border-t border-line/50 pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] uppercase tracking-[0.16em] text-ink-faint">Свет на фишке</span>
+            {attachedLight && (
+              <Button size="sm" variant="ghost" onClick={() => onSetAttachedLight(null)}>
+                Убрать
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {[
+              { label: 'Факел 20/20', brightFeet: 20, dimFeet: 20, color: '#f5d08a' },
+              { label: 'Фонарь 30/30', brightFeet: 30, dimFeet: 30, color: '#f5d08a' },
+              { label: 'Свет 20/20', brightFeet: 20, dimFeet: 20, color: '#7cc8ff' },
+            ].map((preset) => {
+              const active =
+                attachedLight &&
+                attachedLight.brightFeet === preset.brightFeet &&
+                attachedLight.dimFeet === preset.dimFeet &&
+                attachedLight.color.toLowerCase() === preset.color.toLowerCase();
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() =>
+                    onSetAttachedLight(active ? null : { brightFeet: preset.brightFeet, dimFeet: preset.dimFeet, color: preset.color })
+                  }
+                  className={`rounded border px-2 py-0.5 text-[11px] transition ${
+                    active
+                      ? 'border-frame-bright bg-frame/25 text-ink'
+                      : 'border-line/60 bg-bg/40 text-ink-muted hover:border-frame/60 hover:text-ink'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       <div className="flex flex-col gap-1.5">

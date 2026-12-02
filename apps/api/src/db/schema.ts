@@ -297,6 +297,8 @@ export const partyMaps = pgTable(
     walls: jsonb('walls').$type<MapWall[]>().notNull().default([]),
     /** Master-only light sources. */
     lights: jsonb('lights').$type<MapLight[]>().notNull().default([]),
+    /** Map-level manually brushed explored fog bitmask (applied before & after heroes arrive). */
+    fogExplored: bytea('fog_explored'),
     /** Place in the master's shelf of maps. */
     position: integer('position').notNull(),
     createdAt: createdAt(),
@@ -443,6 +445,8 @@ export const partyCombatants = pgTable(
     initiative: integer('initiative'),
     /** Feet spent walking in the current turn (reset on turn change). */
     moved: integer('moved').notNull().default(0),
+    /** Whether the combatant used Dash on the current turn (doubles speed budget). */
+    dashed: boolean('dashed').notNull().default(false),
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

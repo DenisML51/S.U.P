@@ -309,4 +309,9 @@ export const partyRoutes: FastifyPluginAsyncZod<PartyRoutesOptions> = async (
       return reply.status(204).send();
     },
   );
+
+  app.post('/parties/:id/combat/dash', { schema: { params: PartyParamsSchema } }, async (request, reply) => {
+    await combat.dash(request.userId, request.params.id);
+    return reply.status(204).send();
+  });
 };

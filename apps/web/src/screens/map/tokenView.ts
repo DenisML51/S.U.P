@@ -30,6 +30,7 @@ export function toBoardToken(
   party: PartyDto,
   viewer: TokenViewer,
   userId: string | undefined,
+  copy?: number,
 ): BoardToken | null {
   const combat = party.combat;
   const activeCombatant =
@@ -43,7 +44,11 @@ export function toBoardToken(
     const vitals = hero.vitals;
     const isCurrent = activeCombatant?.kind === 'hero' && activeCombatant.refId === hero.id;
     const isMine = hero.ownerId === userId;
-    const playerCanMove = isMine && (!combat || isCurrent);
+    const inThisCombat =
+      Boolean(combat) &&
+      (!combat!.mapId || combat!.mapId === token.mapId) &&
+      combat!.combatants.some((c) => c.kind === 'hero' && c.refId === hero.id);
+    const playerCanMove = isMine && (!inThisCombat || isCurrent);
     const image = token.imageAssetId
       ? assetUrl(token.imageAssetId)
       : hero.portrait
@@ -99,6 +104,7 @@ export function toBoardToken(
       conditions: conditionBadges(face.conditions),
       current: isCurrent,
       hidden: token.hidden,
+      copy,
       movable: viewer === 'master',
     };
   }
@@ -117,6 +123,41 @@ export function toBoardToken(
     hidden: token.hidden,
     movable: viewer === 'master',
   };
+}
+
+const stripTrailingNumber = (name: string) => name.replace(/\s+\d+$/, '').trim().toLowerCase();
+
+/** Converts all tokens on a map and numbers identical NPC copies so players can tell enemies apart even with hidden names. */
+export function toBoardTokens(
+  tokens: readonly MapTokenDto[],
+  party: PartyDto,
+  viewer: TokenViewer,
+  userId: string | undefined,
+): BoardToken[] {
+  const npcBaseName = (t: MapTokenDto): string | null => {
+    if (t.kind !== 'npc') return null;
+    const full = (party.npcs ?? []).find((n) => n.id === t.npcId);
+    const name = full?.name ?? t.npc?.name;
+    return name ? stripTrailingNumber(name) : null;
+  };
+  const counts = new Map<string, number>();
+  for (const t of tokens) {
+    if (viewer === 'player' && t.hidden) continue;
+    const base = npcBaseName(t);
+    if (base) counts.set(base, (counts.get(base) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return tokens.flatMap((t) => {
+    let copy: number | undefined;
+    const base = npcBaseName(t);
+    if (base && (counts.get(base) ?? 0) > 1) {
+      const idx = (seen.get(base) ?? 0) + 1;
+      seen.set(base, idx);
+      copy = idx;
+    }
+    const view = toBoardToken(t, party, viewer, userId, copy);
+    return view ? [view] : [];
+  });
 }
 
 /** Builds the `MapShelf` summary (heroes standing on a map + count of NPCs/props). */

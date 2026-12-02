@@ -66,6 +66,8 @@ interface PartyState {
   nextTurn(id: string, from: string | null): Promise<boolean>;
   /** The master gives the turn back to the one before. */
   previousTurn(id: string, from: string | null): Promise<boolean>;
+  /** Uses Dash on the active combatant's turn (doubles movement budget). */
+  dashCombat(id: string): Promise<boolean>;
   endCombat(id: string): Promise<boolean>;
 
   /** Binds the store to the signed-in account (or clears it on sign-out). */
@@ -255,6 +257,7 @@ export const usePartyStore = create<PartyState>((set, get) => {
     beginRounds: (id) => change(id, () => api.combat.begin(id)),
     nextTurn: (id, from) => change(id, () => api.combat.next(id, from)),
     previousTurn: (id, from) => change(id, () => api.combat.previous(id, from)),
+    dashCombat: (id) => change(id, () => api.combat.dash(id)),
     endCombat: (id) => change(id, () => api.combat.end(id)),
 
     attach: (workspace) => {

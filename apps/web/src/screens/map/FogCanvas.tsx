@@ -90,7 +90,7 @@ export const FogCanvas: React.FC<{
   const gridH = vision.rows * grid.cell;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-[3]" aria-hidden>
+    <div className="pointer-events-none absolute inset-0 z-[2]" aria-hidden>
       {/* Cover sub-cell outer margins outside the grid with opaque fog. */}
       {grid.offsetY > 0 && (
         <div className="absolute left-0 right-0 top-0 bg-[#030408]/[0.99]" style={{ height: grid.offsetY }} />

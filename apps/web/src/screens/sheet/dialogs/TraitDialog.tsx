@@ -3,9 +3,10 @@ import { createEntityId, removeById, rulesOf, upsertById } from '@itd/game-logic
 import type { Character, Trait } from '@itd/schema';
 import { useCharacterStore } from '../../../store/useCharacterStore';
 import { MarkdownField } from '../../../ui/forms';
-import { Field, Input } from '../../../ui/primitives';
+import { Field } from '../../../ui/primitives';
 import { Prose } from '../../../ui/Prose';
 import { EntryForm, EntryView, useEntryDraft } from './entry';
+import { EntryBadge, EntryNameField } from './parts';
 
 const blankTrait = (): Trait => ({ id: createEntityId('trait'), name: '', description: '' });
 
@@ -53,15 +54,7 @@ export const TraitDialog: React.FC<{ open: boolean; id?: string; edit?: boolean;
         onCancel={entry && !edit ? stopEditing : onClose}
         width="md"
       >
-        <Field label="Название">
-          {(props) => (
-            <Input
-              {...props}
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-            />
-          )}
-        </Field>
+        <EntryNameField kind="ability" draft={draft} set={(patch) => setDraft({ ...draft, ...patch })} />
         <Field label="Описание">
           {({ id }) => (
             <MarkdownField
@@ -87,6 +80,7 @@ export const TraitDialog: React.FC<{ open: boolean; id?: string; edit?: boolean;
       onDelete={remove}
       name={entry.name}
       eyebrow={origin}
+      icon={<EntryBadge kind="ability" entry={entry} />}
       onEdit={startEditing}
     >
       {entry.description.trim() ? (

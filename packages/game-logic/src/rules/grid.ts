@@ -92,7 +92,7 @@ export function turnSpeedFeet(
   grid: { feetPerCell: number; movPerCell?: number },
 ): number {
   if (character.build?.ruleset === 'coc7') {
-    const mov = Math.max(0, character.speed || 8);
+    const mov = Math.max(0, character.speed ?? 8);
     const cells = Math.floor(mov / Math.max(1, grid.movPerCell ?? 1));
     return cells * grid.feetPerCell;
   }

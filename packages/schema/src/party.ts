@@ -386,6 +386,8 @@ export interface CombatantDto {
   vitals: CombatantVitalsDto | null;
   /** Feet moved during the current turn (resets when the turn advances). */
   moved: number;
+  /** Whether the combatant took the Dash action this turn (doubles movement budget). */
+  dashed?: boolean;
 }
 
 export interface CombatantVitalsDto {

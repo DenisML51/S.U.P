@@ -1,5 +1,6 @@
-import React from 'react';
-import type { MapFogConfig, PartyMapDto } from '@itd/schema';
+import React, { useState } from 'react';
+import type { MapFogConfig, PartyMapDto, Setting } from '@itd/schema';
+import { ConfirmDialog } from '../../ui/Dialog';
 import { NumberField, Segmented, Switch } from '../../ui/forms';
 import { IconTrash } from '../../ui/icons';
 import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
@@ -21,6 +22,7 @@ export interface LightDraft {
  */
 export const MapFogPanel: React.FC<{
   openMap: PartyMapDto;
+  setting: Setting;
   activeTool: BoardFogTool | null;
   snap: boolean;
   brushSize: number;
@@ -31,12 +33,15 @@ export const MapFogPanel: React.FC<{
   onLightDraftChange: (patch: Partial<LightDraft>) => void;
   onFogChange: (patch: Partial<MapFogConfig>) => void;
   onToggleDoor: (wallId: string) => void;
+  onHoverWall?: (wallId: string | null) => void;
   onRemoveWall: (wallId: string) => void;
+  onRemoveLight?: (lightId: string) => void;
   onClearWalls: () => void;
   onClearLights: () => void;
   onResetFog: () => void;
 }> = ({
   openMap,
+  setting,
   activeTool,
   snap,
   brushSize,
@@ -47,11 +52,14 @@ export const MapFogPanel: React.FC<{
   onLightDraftChange,
   onFogChange,
   onToggleDoor,
+  onHoverWall,
   onRemoveWall,
+  onRemoveLight,
   onClearWalls,
   onClearLights,
   onResetFog,
 }) => {
+  const [confirmAction, setConfirmAction] = useState<'reset-fog' | 'clear-walls' | 'clear-lights' | null>(null);
   const { fog, walls, lights } = openMap;
   const doors = walls.filter((w) => w.kind === 'door');
   const solidWalls = walls.length - doors.length;
@@ -340,7 +348,9 @@ export const MapFogPanel: React.FC<{
             {doors.map((door, idx) => (
               <li
                 key={door.id}
-                className="flex items-center justify-between gap-2 rounded border border-line/60 bg-inset/50 px-2.5 py-1 text-xs"
+                onMouseEnter={() => onHoverWall?.(door.id)}
+                onMouseLeave={() => onHoverWall?.(null)}
+                className="flex items-center justify-between gap-2 rounded border border-line/60 bg-inset/50 px-2.5 py-1 text-xs hover:border-frame-bright/70"
               >
                 <span className="text-ink">
                   Дверь {idx + 1} · {door.open ? 'открыта' : 'закрыта'}
@@ -362,22 +372,81 @@ export const MapFogPanel: React.FC<{
             ))}
           </ul>
         )}
+        {lights.length > 0 && onRemoveLight && (
+          <ul className="flex flex-col gap-1">
+            {lights.map((light, idx) => (
+              <li
+                key={light.id}
+                className="flex items-center justify-between gap-2 rounded border border-line/60 bg-inset/50 px-2.5 py-1 text-xs"
+              >
+                <span className="flex min-w-0 items-center gap-1.5 text-ink">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-line/80"
+                    style={{ backgroundColor: light.kind === 'darkness' ? '#8a7be0' : light.color }}
+                  />
+                  <span className="truncate">
+                    {light.kind === 'darkness'
+                      ? `Тьма ${idx + 1} (${light.brightFeet} фт)`
+                      : `${light.tokenId ? 'На фишке' : `Свет ${idx + 1}`} (${light.brightFeet}/${light.dimFeet} фт)`}
+                  </span>
+                </span>
+                <IconButton
+                  size={24}
+                  label="Удалить источник"
+                  className="shrink-0 text-ink-faint hover:text-danger"
+                  onClick={() => onRemoveLight(light.id)}
+                >
+                  <IconTrash width={13} height={13} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="flex flex-wrap gap-1.5 pt-1">
-          <Button size="sm" variant="ghost" onClick={onResetFog}>
+          <Button size="sm" variant="ghost" onClick={() => setConfirmAction('reset-fog')}>
             Сбросить исследованное
           </Button>
           {walls.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={onClearWalls}>
+            <Button size="sm" variant="ghost" onClick={() => setConfirmAction('clear-walls')}>
               Очистить стены
             </Button>
           )}
           {lights.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={onClearLights}>
+            <Button size="sm" variant="ghost" onClick={() => setConfirmAction('clear-lights')}>
               Убрать свет
             </Button>
           )}
         </div>
       </section>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction === 'reset-fog'
+            ? 'Сбросить исследованный туман?'
+            : confirmAction === 'clear-walls'
+              ? 'Очистить все стены и двери?'
+              : 'Убрать все источники света?'
+        }
+        message={
+          confirmAction === 'reset-fog'
+            ? 'Вся память исследованных областей на этой карте будет стёрта — игроки начнут с чистого тумана.'
+            : confirmAction === 'clear-walls'
+              ? `С карты будут удалены все стены (${solidWalls}) и двери (${doors.length}).`
+              : `С карты будут удалены все источники света и области тьмы (${lights.length}).`
+        }
+        confirmLabel="Подтвердить"
+        danger
+        setting={setting}
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action === 'reset-fog') onResetFog();
+          else if (action === 'clear-walls') onClearWalls();
+          else if (action === 'clear-lights') onClearLights();
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };

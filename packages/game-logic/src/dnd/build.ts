@@ -950,6 +950,7 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
 
   // Abilities and traits from features.
   const previousAbilities = new Map(character.abilities.map((a) => [a.id, a]));
+  const previousTraits = new Map(character.traits.map((t) => [t.id, t]));
   const abilities: Ability[] = [];
   const traits: Trait[] = [];
   for (const granted of collected.features) {
@@ -1001,7 +1002,15 @@ export function applyBuild<C extends CharacterDraft>(character: C, build: DndBui
         grant: granted.key,
       });
     } else {
-      traits.push({ id, name: feature.name, description: feature.description, iconName: feature.iconName ?? SOURCE_ICONS[granted.source], grant: granted.key });
+      const previous = previousTraits.get(id);
+      traits.push({
+        id,
+        name: feature.name,
+        description: feature.description,
+        iconName: previous?.iconName ?? feature.iconName ?? SOURCE_ICONS[granted.source],
+        color: previous?.color ?? feature.color,
+        grant: granted.key,
+      });
     }
   }
 

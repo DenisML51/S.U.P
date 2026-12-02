@@ -12,6 +12,8 @@ export interface ShelfMap {
   heroes: { id: string; name: string; image?: string }[];
   /** Tokens of NPCs and props on it. */
   others: number;
+  /** Whether the active combat is taking place on this map. */
+  inCombat?: boolean;
 }
 
 /**
@@ -78,6 +80,14 @@ export const MapShelf: React.FC<{
             <span className="ui-shelf__thumb">
               {map.thumb}
               <span className="ui-shelf__index">{String(index + 1).padStart(2, '0')}</span>
+              {map.inCombat && (
+                <span
+                  className="absolute right-1.5 top-1.5 rounded bg-danger/90 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow"
+                  title="На этой карте идёт бой"
+                >
+                  Бой
+                </span>
+              )}
               {dropId === map.id && <span className="ui-shelf__drop">Перенести сюда</span>}
             </span>
             <span className="ui-shelf__name">{map.name}</span>

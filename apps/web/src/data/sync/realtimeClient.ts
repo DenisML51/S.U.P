@@ -2,6 +2,7 @@ import type { MapCell, PartyMessageDto, TableRollCallDto, TableRollDto, WsClient
 import { API_BASE, CLIENT_SESSION_ID } from '../api/client';
 
 const PING_INTERVAL_MS = 25_000;
+const PONG_TIMEOUT_MS = 10_000;
 const MIN_RECONNECT_MS = 1_000;
 const MAX_RECONNECT_MS = 30_000;
 
@@ -54,9 +55,18 @@ const socketUrl = (): string => {
 export class RealtimeClient {
   private socket: WebSocket | null = null;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private pongTimer: ReturnType<typeof setTimeout> | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
   private stopped = true;
+  private onVisibility = () => {
+    if (this.stopped || document.visibilityState !== 'visible') return;
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      this.reconnectNow();
+    } else {
+      this.sendPing(this.socket);
+    }
+  };
 
   constructor(
     private readonly getToken: () => Promise<string | null>,
@@ -66,15 +76,29 @@ export class RealtimeClient {
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibility);
     this.connect();
   }
 
   stop(): void {
     this.stopped = true;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility);
     clearTimeout(this.reconnectTimer);
     clearInterval(this.pingTimer);
+    clearTimeout(this.pongTimer);
     this.socket?.close(1000, 'client stopped');
     this.socket = null;
+  }
+
+  private sendPing(socket: WebSocket): void {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    clearTimeout(this.pongTimer);
+    this.pongTimer = setTimeout(() => {
+      if (this.socket === socket && socket.readyState === WebSocket.OPEN) {
+        socket.close(4000, 'pong timeout');
+      }
+    }, PONG_TIMEOUT_MS);
+    socket.send(JSON.stringify({ type: 'ping' } satisfies WsClientMessage));
   }
 
   /** Reconnect right away, e.g. when the browser reports it is back online. */
@@ -103,10 +127,12 @@ export class RealtimeClient {
       if (!token) return socket.close(1000, 'no session');
       send({ type: 'auth', token });
       clearInterval(this.pingTimer);
-      this.pingTimer = setInterval(() => send({ type: 'ping' }), PING_INTERVAL_MS);
+      clearTimeout(this.pongTimer);
+      this.pingTimer = setInterval(() => this.sendPing(socket), PING_INTERVAL_MS);
     };
 
     socket.onmessage = (event: MessageEvent<string>) => {
+      clearTimeout(this.pongTimer);
       let message: WsServerMessage;
       try {
         message = JSON.parse(event.data) as WsServerMessage;
@@ -145,6 +171,7 @@ export class RealtimeClient {
       // Only the current socket's end matters: a replaced one must not stop the pings or reconnect.
       if (this.socket !== socket) return;
       clearInterval(this.pingTimer);
+      clearTimeout(this.pongTimer);
       this.socket = null;
       this.scheduleReconnect();
     };

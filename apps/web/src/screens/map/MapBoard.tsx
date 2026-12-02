@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  bitmaskSize,
   canStand,
   cellSteps,
+  decodeBitmask,
+  isCellSet,
   pathFeet,
   straightPath,
   type Cell,
   type Footprint,
 } from '@itd/game-logic';
-import type { MapFogConfig, MapLight, MapWall } from '@itd/schema';
+import type { MapExploredOverlayDto, MapFogConfig, MapLight, MapWall } from '@itd/schema';
 import { GameIcon, type GameIconId } from '../../ui/GameIcon';
+import { Corners } from '../../ui/ornaments';
 import { conePoints } from './markView';
 import { MapToken, type MapTokenProps, type TokenViewer } from './MapToken';
 
@@ -127,6 +131,8 @@ type Gesture =
   | { kind: 'draw'; points: { x: number; y: number }[] }
   | { kind: 'shape'; shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }
   | { kind: 'trigger-draw'; start: Cell; cur: Cell }
+  | { kind: 'trigger-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
+  | { kind: 'light-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
   | { kind: 'wall-draw'; wallKind: 'wall' | 'door'; x1: number; y1: number; x2: number; y2: number }
   | { kind: 'darkness-draw'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'fog-brush'; mode: 'reveal' | 'hide'; cells: Map<string, Cell> }
@@ -147,6 +153,60 @@ type Gesture =
       cy: number;
     }
   | { kind: 'ruler'; from: Cell; to: Cell };
+
+const MasterFogOverlay: React.FC<{
+  grid: GridSettings;
+  overlay: MapExploredOverlayDto;
+}> = ({ grid, overlay }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const { columns, rows } = overlay;
+    canvas.width = columns;
+    canvas.height = rows;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const len = bitmaskSize(columns, rows);
+    const exp = decodeBitmask(overlay.explored, len);
+    const img = ctx.createImageData(columns, rows);
+    const data = img.data;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < columns; x++) {
+        const off = (y * columns + x) * 4;
+        if (isCellSet(exp, x, y, columns)) {
+          // Opened / explored cells: subtle emerald tint so master sees what players know.
+          data[off] = 110;
+          data[off + 1] = 205;
+          data[off + 2] = 140;
+          data[off + 3] = 56;
+        } else {
+          // Still shrouded in fog: light dark veil.
+          data[off] = 6;
+          data[off + 1] = 10;
+          data[off + 2] = 18;
+          data[off + 3] = 110;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [overlay]);
+
+  return (
+    <canvas
+      ref={ref}
+      className="pointer-events-none absolute z-[2]"
+      style={{
+        left: grid.offsetX,
+        top: grid.offsetY,
+        width: overlay.columns * grid.cell,
+        height: overlay.rows * grid.cell,
+        imageRendering: 'pixelated',
+      }}
+      aria-hidden
+    />
+  );
+};
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
 
@@ -172,6 +232,8 @@ export const MapBoard: React.FC<{
   /** Speed left this turn, ft: a longer walk is refused (`undefined`: no limit). */
   speedLeft?: (tokenId: string) => number | undefined;
   onMove: (tokenId: string, to: Cell, path: Cell[]) => void;
+  onMoveGroup?: (moves: { id: string; to: Cell; path: Cell[] }[]) => void;
+  onDeleteSelected?: () => void;
   onTransfer?: (tokenIds: string[], mapId: string) => void;
   onDragOverMap?: (mapId: string | null) => void;
   onPing?: (at: { x: number; y: number }) => void;
@@ -195,6 +257,7 @@ export const MapBoard: React.FC<{
   triggers?: BoardTrigger[];
   selectedTriggerId?: string | null;
   onTriggerClick?: (triggerId: string) => void;
+  onMoveTrigger?: (triggerId: string, to: Cell) => void;
   triggerDraw?: boolean;
   onTriggerDrawComplete?: (rect: { x: number; y: number; width: number; height: number }) => void;
   onCancelTriggerDraw?: () => void;
@@ -202,11 +265,14 @@ export const MapBoard: React.FC<{
   fog?: MapFogConfig;
   walls?: MapWall[];
   lights?: MapLight[];
+  exploredOverlay?: MapExploredOverlayDto | null;
+  highlightedWallId?: string | null;
   fogTool?: BoardFogTool | null;
   onWallComplete?: (wall: { x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' }) => void;
   onToggleDoor?: (wallId: string) => void;
   onRemoveWall?: (wallId: string) => void;
   onPlaceLight?: (at: { x: number; y: number }) => void;
+  onMoveLight?: (lightId: string, to: { x: number; y: number }) => void;
   onPlaceDarkness?: (zone: { x: number; y: number; radiusFeet: number }) => void;
   onRemoveLight?: (lightId: string) => void;
   onBrushFog?: (cells: Cell[], mode: 'reveal' | 'hide') => void;
@@ -218,12 +284,19 @@ export const MapBoard: React.FC<{
   onPlaceMarkAt?: (at: { x: number; y: number }) => void;
   onDrawComplete?: (points: { x: number; y: number }[]) => void;
   onShapeComplete?: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }) => void;
+  onLiveShapeChange?: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number } | null) => void;
   /** Token IDs highlighted as caught inside a selected area template. */
   highlightedIds?: readonly string[];
   /** Weapon or spell reach/range ring drawn around a token while hovering a hotbar slot. */
   rangeRing?: { x: number; y: number; size: number; feet: number } | null;
   /** Bumped to fly the camera to a token. */
   focus?: { tokenId: string; nonce: number } | null;
+  /** Bumped to fly the camera to an arbitrary world point (e.g. a mark from the list). */
+  focusPoint?: { x: number; y: number; nonce: number } | null;
+  /** Vertical screen offset in px when focusing (e.g. to account for bottom combat HUD). */
+  focusOffsetY?: number;
+  /** Show compact hotkey help bar at bottom-left. */
+  showHelp?: boolean;
   /** A click on the map (not a drag): the cell under it, if it is on the grid. */
   onCellClick?: (cell: Cell) => void;
   /** Drawn in the map's own pixels over the picture and grid (an entry mark, an editor's guides). */
@@ -240,6 +313,8 @@ export const MapBoard: React.FC<{
   viewer,
   speedLeft,
   onMove,
+  onMoveGroup,
+  onDeleteSelected,
   onTransfer,
   onDragOverMap,
   onPing,
@@ -256,31 +331,39 @@ export const MapBoard: React.FC<{
   triggers = [],
   selectedTriggerId = null,
   onTriggerClick,
+  onMoveTrigger,
   triggerDraw = false,
   onTriggerDrawComplete,
   onCancelTriggerDraw,
   fog,
   walls = [],
   lights = [],
+  exploredOverlay = null,
+  highlightedWallId = null,
   fogTool = null,
   onWallComplete,
   onToggleDoor,
-  onRemoveWall,
+  onRemoveWall: _onRemoveWall,
   onPlaceLight,
+  onMoveLight,
   onPlaceDarkness,
-  onRemoveLight,
+  onRemoveLight: _onRemoveLight,
   onBrushFog,
   onCancelFogTool,
   selectedMarkId = null,
   onMarkClick,
-  onRemoveMark,
+  onRemoveMark: _onRemoveMark,
   onMoveMark,
   onPlaceMarkAt,
   onDrawComplete,
   onShapeComplete,
+  onLiveShapeChange,
   highlightedIds = [],
   rangeRing = null,
   focus,
+  focusPoint,
+  focusOffsetY = 0,
+  showHelp = false,
   onCellClick,
   children,
   className,
@@ -295,6 +378,44 @@ export const MapBoard: React.FC<{
   const [dropCell, setDropCell] = useState<Cell | null>(null);
   const [hoverWorld, setHoverWorld] = useState<{ x: number; y: number } | null>(null);
   const [caliperCell, setCaliperCell] = useState<Cell>({ x: 0, y: 0 });
+  const [wallChain, setWallChain] = useState<{ x: number; y: number } | null>(null);
+  const spaceHeldRef = useRef(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+
+  // Clear wall polyline chain whenever wall tool is turned off.
+  useEffect(() => {
+    if (fogTool?.kind !== 'wall') setWallChain(null);
+  }, [fogTool?.kind]);
+
+  // Track Spacebar for Space+drag panning even while tools are active.
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable]')) return;
+      if (!spaceHeldRef.current) {
+        spaceHeldRef.current = true;
+        setSpaceHeld(true);
+      }
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      spaceHeldRef.current = false;
+      setSpaceHeld(false);
+    };
+    const onBlur = () => {
+      spaceHeldRef.current = false;
+      setSpaceHeld(false);
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
   const selectedList = selectedIds ?? internalSelected;
   const setSelectedList = useCallback(
     (next: string[]) => {
@@ -364,10 +485,45 @@ export const MapBoard: React.FC<{
     (wx: number, wy: number) => {
       const rect = viewport.current?.getBoundingClientRect();
       if (!rect) return;
-      setCamera((c) => clampCamera({ ...c, x: rect.width / 2 - wx * c.zoom, y: rect.height / 2 - wy * c.zoom }, rect));
+      setCamera((c) =>
+        clampCamera({ ...c, x: rect.width / 2 - wx * c.zoom, y: rect.height / 2 + focusOffsetY - wy * c.zoom }, rect),
+      );
     },
-    [clampCamera],
+    [clampCamera, focusOffsetY],
   );
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const rect = viewport.current?.getBoundingClientRect();
+      if (!rect) return;
+      const sx = rect.width / 2;
+      const sy = rect.height / 2 + focusOffsetY;
+      setCamera((c) => {
+        const fitZoom = Math.min(rect.width / width, rect.height / height);
+        const minZoom = Math.max(MIN_ZOOM * 0.5, Math.min(maxZoom, fitZoom * 0.7));
+        const zoom = Math.min(maxZoom, Math.max(minZoom, c.zoom * factor));
+        return clampCamera(
+          { zoom, x: sx - ((sx - c.x) / c.zoom) * zoom, y: sy - ((sy - c.y) / c.zoom) * zoom },
+          rect,
+        );
+      });
+    },
+    [clampCamera, focusOffsetY, height, maxZoom, width],
+  );
+
+  const zoomReset = useCallback(() => {
+    const rect = viewport.current?.getBoundingClientRect();
+    if (!rect) return;
+    const sx = rect.width / 2;
+    const sy = rect.height / 2 + focusOffsetY;
+    setCamera((c) => {
+      const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, 1));
+      return clampCamera(
+        { zoom, x: sx - ((sx - c.x) / c.zoom) * zoom, y: sy - ((sy - c.y) / c.zoom) * zoom },
+        rect,
+      );
+    });
+  }, [clampCamera, focusOffsetY, maxZoom]);
 
   useEffect(() => {
     if (!focus) return;
@@ -376,6 +532,12 @@ export const MapBoard: React.FC<{
     // Only a new request moves the camera, not every change of the tokens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.nonce]);
+
+  useEffect(() => {
+    if (!focusPoint) return;
+    centerOn(focusPoint.x, focusPoint.y);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusPoint?.nonce]);
 
   // Zoom to the cursor. A native listener: React's wheel listener is passive and cannot stop the page scrolling.
   useEffect(() => {
@@ -473,19 +635,32 @@ export const MapBoard: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [alignGrid, grid.cell, grid.offsetX, grid.offsetY, height, width]);
 
-  // WASD / QEZC: a step of the selected token, or the camera.
+  // WASD / QEZC: a step of the selected token, or the camera. Disabled while aligning the grid.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.closest('input, textarea, select, [contenteditable]') || event.ctrlKey || event.metaKey || event.altKey)) return;
-      const step = WASD[event.code];
       if (event.code === 'Escape') {
+        if (wallChain) {
+          setWallChain(null);
+          return;
+        }
         setSelectedList([]);
         if (placement) onCancelPlacement?.();
         if (markTool) onCancelMarkTool?.();
         if (triggerDraw) onCancelTriggerDraw?.();
         if (fogTool) onCancelFogTool?.();
+        return;
       }
+      if ((event.code === 'Delete' || event.code === 'Backspace') && viewer === 'master' && !alignGrid) {
+        if (onDeleteSelected) {
+          event.preventDefault();
+          onDeleteSelected();
+        }
+        return;
+      }
+      if (alignGrid) return;
+      const step = WASD[event.code];
       if (!step) return;
       event.preventDefault();
       if (primarySelected) tryStep(primarySelected, step[0], step[1]);
@@ -500,6 +675,7 @@ export const MapBoard: React.FC<{
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    alignGrid,
     clampCamera,
     fogTool,
     markTool,
@@ -507,11 +683,14 @@ export const MapBoard: React.FC<{
     onCancelMarkTool,
     onCancelPlacement,
     onCancelTriggerDraw,
+    onDeleteSelected,
     placement,
     primarySelected,
     setSelectedList,
     triggerDraw,
     tryStep,
+    viewer,
+    wallChain,
   ]);
 
   const snapWallPoint = (wx: number, wy: number, snap: boolean) => {
@@ -538,8 +717,18 @@ export const MapBoard: React.FC<{
     }
   };
 
+  const masterToolActive = Boolean(placement || markTool || triggerDraw || fogTool || alignGrid);
+
   const onViewportDown = (event: React.PointerEvent) => {
-    if (event.button !== 0 || gesture) return;
+    if (gesture) return;
+    // Middle mouse button or Space+drag always pans, even while tools are active.
+    if (event.button === 1 || (event.button === 0 && spaceHeldRef.current)) {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setGesture({ kind: 'pan', startX: event.clientX, startY: event.clientY, camX: camera.x, camY: camera.y, moved: true });
+      return;
+    }
+    if (event.button !== 0) return;
     const world = toWorld(event.clientX, event.clientY);
     if (event.altKey) {
       onPing?.(world);
@@ -561,9 +750,27 @@ export const MapBoard: React.FC<{
       return;
     }
     if (viewer === 'master' && fogTool) {
-      if (fogTool.kind === 'wall' || fogTool.kind === 'door') {
+      if (fogTool.kind === 'wall') {
         const pt = snapWallPoint(world.x, world.y, fogTool.snap !== false);
-        setGesture({ kind: 'wall-draw', wallKind: fogTool.kind, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+        if (wallChain) {
+          if (Math.hypot(pt.x - wallChain.x, pt.y - wallChain.y) >= 8) {
+            onWallComplete?.({
+              kind: 'wall',
+              x1: Math.round(wallChain.x),
+              y1: Math.round(wallChain.y),
+              x2: Math.round(pt.x),
+              y2: Math.round(pt.y),
+            });
+            setWallChain(pt);
+          }
+          return;
+        }
+        setGesture({ kind: 'wall-draw', wallKind: 'wall', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+        return;
+      }
+      if (fogTool.kind === 'door') {
+        const pt = snapWallPoint(world.x, world.y, fogTool.snap !== false);
+        setGesture({ kind: 'wall-draw', wallKind: 'door', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
         return;
       }
       if (fogTool.kind === 'light') {
@@ -607,7 +814,9 @@ export const MapBoard: React.FC<{
         return;
       }
       if (markTool.kind === 'shape') {
-        setGesture({ kind: 'shape', shape: markTool.shape ?? 'circle', x: Math.round(wx), y: Math.round(wy), dx: 0, dy: 0 });
+        const nextShape = { shape: markTool.shape ?? 'circle', x: Math.round(wx), y: Math.round(wy), dx: 0, dy: 0 };
+        setGesture({ kind: 'shape', ...nextShape });
+        onLiveShapeChange?.(nextShape);
         return;
       }
     }
@@ -619,7 +828,13 @@ export const MapBoard: React.FC<{
   };
 
   const onTokenDown = (token: BoardToken) => (event: React.PointerEvent) => {
+    if (event.button === 1 || spaceHeldRef.current) return;
     if (event.button !== 0 || event.altKey) return;
+    // Let player Shift+drag ruler start from any token, and let master tools act through tokens.
+    if (viewer === 'player' && event.shiftKey) return;
+    if (viewer === 'master' && masterToolActive) return;
+    // Let player pan the map when dragging from an unmovable token.
+    if (viewer === 'player' && !token.movable) return;
     event.stopPropagation();
     if (event.shiftKey && viewer === 'master') {
       const next = selectedList.includes(token.id)
@@ -652,7 +867,9 @@ export const MapBoard: React.FC<{
   };
 
   const onMarkDown = (mark: BoardMark) => (event: React.PointerEvent) => {
-    if (event.button !== 0 || event.altKey || markTool) return;
+    if (event.button === 1 || spaceHeldRef.current) return;
+    if (event.button !== 0 || event.altKey || masterToolActive) return;
+    if (viewer === 'player' && event.shiftKey) return;
     event.stopPropagation();
     if (viewer === 'master' && (mark.kind === 'icon' || mark.kind === 'label') && onMoveMark) {
       viewport.current!.setPointerCapture(event.pointerId);
@@ -701,7 +918,8 @@ export const MapBoard: React.FC<{
   };
 
   const needsHoverPreview =
-    viewer === 'master' && (Boolean(placement) || markTool?.kind === 'icon' || markTool?.kind === 'label');
+    viewer === 'master' &&
+    (Boolean(placement) || markTool?.kind === 'icon' || markTool?.kind === 'label' || Boolean(wallChain));
 
   const onPointerMove = (event: React.PointerEvent) => {
     if (needsHoverPreview && !gesture) {
@@ -761,7 +979,9 @@ export const MapBoard: React.FC<{
     if (gesture.kind === 'shape') {
       const wx = Math.round(Math.max(0, Math.min(width, world.x)));
       const wy = Math.round(Math.max(0, Math.min(height, world.y)));
-      setGesture({ ...gesture, dx: wx - gesture.x, dy: wy - gesture.y });
+      const nextShape = { shape: gesture.shape, x: gesture.x, y: gesture.y, dx: wx - gesture.x, dy: wy - gesture.y };
+      setGesture({ ...gesture, dx: nextShape.dx, dy: nextShape.dy });
+      onLiveShapeChange?.(nextShape);
       return;
     }
     if (gesture.kind === 'trigger-draw') {
@@ -773,6 +993,25 @@ export const MapBoard: React.FC<{
           y: Math.max(0, Math.min(rows - 1, raw.y)),
         },
       });
+      return;
+    }
+    if (gesture.kind === 'trigger-drag') {
+      const dxCells = Math.round((world.x - gesture.startX) / grid.cell);
+      const dyCells = Math.round((world.y - gesture.startY) / grid.cell);
+      const trig = triggers.find((t) => t.id === gesture.id);
+      const maxX = Math.max(0, columns - (trig?.width ?? 1));
+      const maxY = Math.max(0, rows - (trig?.height ?? 1));
+      const nx = Math.max(0, Math.min(maxX, gesture.origX + dxCells));
+      const ny = Math.max(0, Math.min(maxY, gesture.origY + dyCells));
+      setGesture({ ...gesture, x: nx, y: ny, moved: gesture.moved || nx !== gesture.origX || ny !== gesture.origY });
+      return;
+    }
+    if (gesture.kind === 'light-drag') {
+      const dx = world.x - gesture.startX;
+      const dy = world.y - gesture.startY;
+      const x = Math.round(Math.max(0, Math.min(width, gesture.origX + dx)));
+      const y = Math.round(Math.max(0, Math.min(height, gesture.origY + dy)));
+      setGesture({ ...gesture, x, y, moved: gesture.moved || Math.hypot(dx, dy) > 4 });
       return;
     }
     if (gesture.kind === 'wall-draw') {
@@ -832,6 +1071,7 @@ export const MapBoard: React.FC<{
       if (gesture.points.length >= 2) onDrawComplete?.(gesture.points);
     }
     if (gesture.kind === 'shape') {
+      onLiveShapeChange?.(null);
       if (Math.hypot(gesture.dx, gesture.dy) >= 8) {
         onShapeComplete?.({ shape: gesture.shape, x: gesture.x, y: gesture.y, dx: gesture.dx, dy: gesture.dy });
       }
@@ -843,6 +1083,13 @@ export const MapBoard: React.FC<{
       const h = Math.abs(gesture.cur.y - gesture.start.y) + 1;
       onTriggerDrawComplete?.({ x, y, width: w, height: h });
     }
+    if (gesture.kind === 'trigger-drag') {
+      if (gesture.moved) onMoveTrigger?.(gesture.id, { x: gesture.x, y: gesture.y });
+      else onTriggerClick?.(gesture.id);
+    }
+    if (gesture.kind === 'light-drag') {
+      if (gesture.moved) onMoveLight?.(gesture.id, { x: gesture.x, y: gesture.y });
+    }
     if (gesture.kind === 'wall-draw') {
       if (Math.hypot(gesture.x2 - gesture.x1, gesture.y2 - gesture.y1) >= 8) {
         onWallComplete?.({
@@ -852,6 +1099,10 @@ export const MapBoard: React.FC<{
           x2: Math.round(gesture.x2),
           y2: Math.round(gesture.y2),
         });
+        if (gesture.wallKind === 'wall') setWallChain({ x: gesture.x2, y: gesture.y2 });
+      } else if (gesture.wallKind === 'wall') {
+        // Click without drag starts a continuous wall polyline from this point.
+        setWallChain({ x: gesture.x1, y: gesture.y1 });
       }
     }
     if (gesture.kind === 'darkness-draw') {
@@ -889,8 +1140,27 @@ export const MapBoard: React.FC<{
     if (gesture.kind === 'token') {
       onDragOverMap?.(null);
       const token = tokens.find((t) => t.id === gesture.id);
-      if (gesture.overMap && onTransfer) onTransfer(gesture.group, gesture.overMap);
-      else if (token && moveAllowed(gesture, token)) onMove(gesture.id, gesture.target, straightPath(gesture.from, gesture.target));
+      if (gesture.overMap && onTransfer) {
+        onTransfer(gesture.group, gesture.overMap);
+      } else if (token && moveAllowed(gesture, token)) {
+        const dx = gesture.target.x - gesture.from.x;
+        const dy = gesture.target.y - gesture.from.y;
+        if (viewer === 'master' && gesture.group.length > 1 && onMoveGroup) {
+          const moves: { id: string; to: Cell; path: Cell[] }[] = [];
+          for (const gid of gesture.group) {
+            const gt = tokens.find((t) => t.id === gid);
+            if (!gt) continue;
+            const nx = Math.max(0, Math.min(columns - gt.size, gt.x + dx));
+            const ny = Math.max(0, Math.min(rows - gt.size, gt.y + dy));
+            if (nx !== gt.x || ny !== gt.y) {
+              moves.push({ id: gt.id, to: { x: nx, y: ny }, path: straightPath({ x: gt.x, y: gt.y }, { x: nx, y: ny }) });
+            }
+          }
+          if (moves.length > 0) onMoveGroup(moves);
+        } else {
+          onMove(gesture.id, gesture.target, straightPath(gesture.from, gesture.target));
+        }
+      }
     }
     setGesture(null);
   };
@@ -904,6 +1174,7 @@ export const MapBoard: React.FC<{
 
   const dragged = gesture?.kind === 'token' ? gesture : null;
   const draggedToken = dragged ? tokens.find((t) => t.id === dragged.id) : undefined;
+  const draggedSpeedLeft = draggedToken ? speedLeft?.(draggedToken.id) : undefined;
   // Over the shelf the token is not walking the board: no path, no target cell.
   const path = dragged && !dragged.overMap ? straightPath(dragged.from, dragged.target) : null;
   const ok = dragged && draggedToken ? moveAllowed(dragged, draggedToken) || (dragged.target.x === dragged.from.x && dragged.target.y === dragged.from.y) : true;
@@ -913,7 +1184,13 @@ export const MapBoard: React.FC<{
   const liveDraw = gesture?.kind === 'draw' ? gesture : null;
   const liveShape = gesture?.kind === 'shape' ? gesture : null;
   const liveTrigger = gesture?.kind === 'trigger-draw' ? gesture : null;
+  const draggedTrigger = gesture?.kind === 'trigger-drag' ? gesture : null;
+  const draggedLight = gesture?.kind === 'light-drag' ? gesture : null;
   const liveWall = gesture?.kind === 'wall-draw' ? gesture : null;
+  const liveChainPt =
+    wallChain && hoverWorld && fogTool?.kind === 'wall'
+      ? snapWallPoint(hoverWorld.x, hoverWorld.y, fogTool.snap !== false)
+      : null;
   const liveDarkness = gesture?.kind === 'darkness-draw' ? gesture : null;
   const liveBrush = gesture?.kind === 'fog-brush' ? gesture : null;
   const wallColor = fog?.wallColor ?? '#d4a94e';
@@ -926,6 +1203,19 @@ export const MapBoard: React.FC<{
     x: grid.offsetX + (c.x + size / 2) * grid.cell,
     y: grid.offsetY + (c.y + size / 2) * grid.cell,
   });
+
+  // Format live AoE dimensions in feet while dragging a shape.
+  const liveShapeLabel = (() => {
+    if (!liveShape) return null;
+    const pxPerFt = grid.cell / Math.max(1, grid.feetPerCell);
+    const lenFt = Math.round(Math.hypot(liveShape.dx, liveShape.dy) / pxPerFt);
+    if (liveShape.shape === 'circle') return `R ${lenFt} фт (Ø ${lenFt * 2} фт)`;
+    if (liveShape.shape === 'cone') return `Конус ${lenFt} фт`;
+    if (liveShape.shape === 'line') return `Линия ${lenFt} фт`;
+    const wFt = Math.round(Math.abs(liveShape.dx) / pxPerFt);
+    const hFt = Math.round(Math.abs(liveShape.dy) / pxPerFt);
+    return `${wFt} × ${hFt} фт`;
+  })();
 
   const onDragOver = (event: React.DragEvent) => {
     if (!onDropItem) return;
@@ -972,16 +1262,21 @@ export const MapBoard: React.FC<{
       onDrop={onDrop}
       onContextMenu={(event) => {
         event.preventDefault();
-        if (placement) onCancelPlacement?.();
+        if (wallChain) setWallChain(null);
+        else if (placement) onCancelPlacement?.();
         else if (fogTool) onCancelFogTool?.();
         else if (triggerDraw) onCancelTriggerDraw?.();
         else if (markTool) onCancelMarkTool?.();
       }}
+      style={spaceHeld ? { cursor: gesture?.kind === 'pan' ? 'grabbing' : 'grab' } : undefined}
     >
       <div
         className="ui-board__world"
         style={{ width, height, transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}
       >
+        <div className="ui-board__frame" aria-hidden>
+          <Corners />
+        </div>
         <div className="ui-board__picture">{background}</div>
         {grid.visible && (
           <div
@@ -998,6 +1293,7 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
+        {viewer === 'master' && exploredOverlay && <MasterFogOverlay grid={grid} overlay={exploredOverlay} />}
         {rangeRing && rangeRing.feet > 0 && (
           <svg className="ui-board__range" width={width} height={height} aria-hidden>
             <circle
@@ -1009,27 +1305,49 @@ export const MapBoard: React.FC<{
         )}
         {children}
         {viewer === 'master' &&
-          triggers.map((trig) => (
-            <div
-              key={trig.id}
-              className="ui-trigger"
-              data-selected={trig.id === selectedTriggerId ? '' : undefined}
-              style={{
-                left: grid.offsetX + trig.x * grid.cell,
-                top: grid.offsetY + trig.y * grid.cell,
-                width: trig.width * grid.cell,
-                height: trig.height * grid.cell,
-              }}
-              onPointerDown={(event) => {
-                if (event.button !== 0 || markTool || triggerDraw || placement) return;
-                event.stopPropagation();
-                onTriggerClick?.(trig.id);
-              }}
-              title={trig.name}
-            >
-              <span className="ui-trigger__label">{trig.name}</span>
-            </div>
-          ))}
+          triggers.map((trig) => {
+            const isDragging = draggedTrigger?.id === trig.id;
+            const tx = isDragging ? draggedTrigger.x : trig.x;
+            const ty = isDragging ? draggedTrigger.y : trig.y;
+            return (
+              <div
+                key={trig.id}
+                className="ui-trigger"
+                data-selected={trig.id === selectedTriggerId ? '' : undefined}
+                style={{
+                  left: grid.offsetX + tx * grid.cell,
+                  top: grid.offsetY + ty * grid.cell,
+                  width: trig.width * grid.cell,
+                  height: trig.height * grid.cell,
+                }}
+                onPointerDown={(event) => {
+                  if (event.button === 1 || spaceHeldRef.current) return;
+                  if (event.button !== 0 || masterToolActive || selectBox) return;
+                  event.stopPropagation();
+                  if (onMoveTrigger) {
+                    viewport.current!.setPointerCapture(event.pointerId);
+                    const world = toWorld(event.clientX, event.clientY);
+                    setGesture({
+                      kind: 'trigger-drag',
+                      id: trig.id,
+                      startX: world.x,
+                      startY: world.y,
+                      origX: trig.x,
+                      origY: trig.y,
+                      x: trig.x,
+                      y: trig.y,
+                      moved: false,
+                    });
+                  } else {
+                    onTriggerClick?.(trig.id);
+                  }
+                }}
+                title={`${trig.name} · перетащите, чтобы сдвинуть`}
+              >
+                <span className="ui-trigger__label">{trig.name}</span>
+              </div>
+            );
+          })}
         {liveTrigger && (
           <div
             className="ui-trigger ui-trigger--draft"
@@ -1042,17 +1360,48 @@ export const MapBoard: React.FC<{
           />
         )}
         {/* Master-only walls, doors, lights, darkness zones and fog brush strokes (never shown to players). */}
-        {viewer === 'master' && (walls.length > 0 || lights.length > 0 || liveWall || liveDarkness || liveBrush) && (
-          <svg className="pointer-events-none absolute inset-0 z-[4]" width={width} height={height}>
+        {viewer === 'master' && (walls.length > 0 || lights.length > 0 || liveWall || liveChainPt || liveDarkness || liveBrush) && (
+          <svg className="pointer-events-none absolute inset-0 z-[5]" width={width} height={height}>
             {lights.map((light) => {
               const pxPerFt = grid.cell / Math.max(1, grid.feetPerCell);
               const brightR = light.brightFeet * pxPerFt;
+              const attachedTok = light.tokenId ? tokens.find((t) => t.id === light.tokenId) : undefined;
+              const isDragging = draggedLight?.id === light.id;
+              const lx = isDragging
+                ? draggedLight.x
+                : attachedTok
+                  ? grid.offsetX + (attachedTok.x + attachedTok.size / 2) * grid.cell
+                  : light.x;
+              const ly = isDragging
+                ? draggedLight.y
+                : attachedTok
+                  ? grid.offsetY + (attachedTok.y + attachedTok.size / 2) * grid.cell
+                  : light.y;
+              const canDragLight = !light.tokenId && Boolean(onMoveLight) && !masterToolActive && !selectBox;
+              const onLightDown = (e: React.PointerEvent) => {
+                if (e.button === 1 || spaceHeldRef.current) return;
+                if (e.button !== 0 || !canDragLight) return;
+                e.stopPropagation();
+                viewport.current!.setPointerCapture(e.pointerId);
+                const world = toWorld(e.clientX, e.clientY);
+                setGesture({
+                  kind: 'light-drag',
+                  id: light.id,
+                  startX: world.x,
+                  startY: world.y,
+                  origX: light.x,
+                  origY: light.y,
+                  x: light.x,
+                  y: light.y,
+                  moved: false,
+                });
+              };
               if (light.kind === 'darkness') {
                 return (
                   <g key={light.id}>
                     <circle
-                      cx={light.x}
-                      cy={light.y}
+                      cx={lx}
+                      cy={ly}
                       r={brightR}
                       fill="#07050f"
                       fillOpacity={0.58}
@@ -1062,21 +1411,16 @@ export const MapBoard: React.FC<{
                       strokeWidth={2.5}
                     />
                     <circle
-                      cx={light.x}
-                      cy={light.y}
+                      cx={lx}
+                      cy={ly}
                       r={10}
                       fill="#231c3d"
                       stroke="#8a7be0"
                       strokeWidth={2}
-                      style={{ pointerEvents: 'auto', cursor: 'pointer' }}
-                      onContextMenu={(e) => {
-                        if (!onRemoveLight) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onRemoveLight(light.id);
-                      }}
+                      style={{ pointerEvents: canDragLight ? 'auto' : 'none', cursor: canDragLight ? 'grab' : 'default' }}
+                      onPointerDown={onLightDown}
                     >
-                      <title>Область тьмы ({light.brightFeet} фт) · ПКМ — удалить</title>
+                      <title>Область тьмы ({light.brightFeet} фт){canDragLight ? ' · перетащите для сдвига' : ''}</title>
                     </circle>
                   </g>
                 );
@@ -1086,8 +1430,8 @@ export const MapBoard: React.FC<{
                 <g key={light.id}>
                   {totalR > 0 && (
                     <circle
-                      cx={light.x}
-                      cy={light.y}
+                      cx={lx}
+                      cy={ly}
                       r={totalR}
                       fill={light.color}
                       fillOpacity={0.08}
@@ -1099,8 +1443,8 @@ export const MapBoard: React.FC<{
                   )}
                   {brightR > 0 && (
                     <circle
-                      cx={light.x}
-                      cy={light.y}
+                      cx={lx}
+                      cy={ly}
                       r={brightR}
                       fill={light.color}
                       fillOpacity={0.14}
@@ -1109,29 +1453,27 @@ export const MapBoard: React.FC<{
                       strokeWidth={2}
                     />
                   )}
-                  <circle
-                    cx={light.x}
-                    cy={light.y}
-                    r={10}
-                    fill={light.color}
-                    stroke="#0b0d12"
-                    strokeWidth={2}
-                    style={{ pointerEvents: 'auto', cursor: 'pointer' }}
-                    onContextMenu={(e) => {
-                      if (!onRemoveLight) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onRemoveLight(light.id);
-                    }}
-                  >
-                    <title>Источник света ({light.brightFeet}/{light.dimFeet} фт) · ПКМ — удалить</title>
-                  </circle>
+                  {!attachedTok && (
+                    <circle
+                      cx={lx}
+                      cy={ly}
+                      r={10}
+                      fill={light.color}
+                      stroke="#0b0d12"
+                      strokeWidth={2}
+                      style={{ pointerEvents: canDragLight ? 'auto' : 'none', cursor: canDragLight ? 'grab' : 'default' }}
+                      onPointerDown={onLightDown}
+                    >
+                      <title>Источник света ({light.brightFeet}/{light.dimFeet} фт){canDragLight ? ' · перетащите для сдвига' : ''}</title>
+                    </circle>
+                  )}
                 </g>
               );
             })}
             {walls.map((w) => {
               const stroke = w.color ?? (w.kind === 'door' ? doorColor : wallColor);
               const isOpen = w.kind === 'door' && Boolean(w.open);
+              const isHighlighted = highlightedWallId === w.id;
               return (
                 <g key={w.id}>
                   <line
@@ -1139,13 +1481,13 @@ export const MapBoard: React.FC<{
                     y1={w.y1}
                     x2={w.x2}
                     y2={w.y2}
-                    stroke={stroke}
-                    strokeWidth={w.kind === 'door' ? 6 : 5}
+                    stroke={isHighlighted ? '#ffffff' : stroke}
+                    strokeWidth={isHighlighted ? 9 : w.kind === 'door' ? 6 : 5}
                     strokeLinecap="round"
                     strokeDasharray={isOpen ? '8 8' : undefined}
-                    strokeOpacity={isOpen ? 0.45 : 0.95}
+                    strokeOpacity={isHighlighted ? 1 : isOpen ? 0.45 : 0.95}
                   />
-                  {/* Wider invisible hit-line so clicking doors / right-clicking walls is effortless. */}
+                  {/* Wider invisible hit-line so clicking doors is effortless. */}
                   <line
                     x1={w.x1}
                     y1={w.y1}
@@ -1154,26 +1496,24 @@ export const MapBoard: React.FC<{
                     stroke="transparent"
                     strokeWidth={18}
                     strokeLinecap="round"
-                    style={{ pointerEvents: 'stroke', cursor: w.kind === 'door' ? 'pointer' : 'default' }}
+                    style={{
+                      pointerEvents: w.kind === 'door' && !masterToolActive && !selectBox ? 'stroke' : 'none',
+                      cursor: w.kind === 'door' && !masterToolActive && !selectBox ? 'pointer' : 'default',
+                    }}
                     onPointerDown={(e) => {
-                      if (e.button === 0 && w.kind === 'door' && onToggleDoor && !fogTool) {
+                      if (e.button === 1 || spaceHeldRef.current) return;
+                      if (e.button === 0 && w.kind === 'door' && onToggleDoor && !masterToolActive && !selectBox) {
                         e.stopPropagation();
                         onToggleDoor(w.id);
                       }
-                    }}
-                    onContextMenu={(e) => {
-                      if (!onRemoveWall) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onRemoveWall(w.id);
                     }}
                   >
                     <title>
                       {w.kind === 'door'
                         ? isOpen
-                          ? 'Открытая дверь · ЛКМ — закрыть, ПКМ — удалить'
-                          : 'Закрытая дверь · ЛКМ — открыть, ПКМ — удалить'
-                        : 'Стена · ПКМ — удалить'}
+                          ? 'Открытая дверь · ЛКМ — закрыть'
+                          : 'Закрытая дверь · ЛКМ — открыть'
+                        : 'Стена'}
                     </title>
                   </line>
                 </g>
@@ -1190,6 +1530,23 @@ export const MapBoard: React.FC<{
                 strokeLinecap="round"
                 strokeDasharray="6 6"
               />
+            )}
+            {wallChain && liveChainPt && (
+              <g>
+                <line
+                  x1={wallChain.x}
+                  y1={wallChain.y}
+                  x2={liveChainPt.x}
+                  y2={liveChainPt.y}
+                  stroke={wallColor}
+                  strokeWidth={5}
+                  strokeLinecap="round"
+                  strokeDasharray="6 6"
+                  strokeOpacity={0.85}
+                />
+                <circle cx={wallChain.x} cy={wallChain.y} r={5} fill={wallColor} />
+                <circle cx={liveChainPt.x} cy={liveChainPt.y} r={5} fill={wallColor} fillOpacity={0.7} />
+              </g>
             )}
             {liveDarkness && (
               <circle
@@ -1237,7 +1594,11 @@ export const MapBoard: React.FC<{
               height: draggedToken.size * grid.cell,
             }}
           >
-            {path && path.length > 1 && <span className="ui-board__feet">{feet} фт</span>}
+            {path && path.length > 1 && (
+              <span className="ui-board__feet">
+                {draggedSpeedLeft !== undefined ? `${feet} / ${draggedSpeedLeft} фт` : `${feet} фт`}
+              </span>
+            )}
           </div>
         )}
         {ruler && (
@@ -1257,23 +1618,23 @@ export const MapBoard: React.FC<{
               const stroke = mark.color ?? '#e6c278';
               const strokeW = mark.strokeWidth ?? 3;
               const fillOpacity = mark.opacity ?? 0.32;
-              const click = (event: React.MouseEvent) => {
-                if (markTool) return;
-                event.stopPropagation();
-                onMarkClick?.(mark);
-              };
+              const clickable = !masterToolActive && (viewer === 'master' || Boolean(mark.note));
               const common = {
                 className: 'ui-vector-mark',
                 'data-hidden': mark.hidden ? '' : undefined,
                 'data-selected': selected ? '' : undefined,
-                onClick: click,
-                onContextMenu: (event: React.MouseEvent) => {
-                  if (viewer !== 'master' || !onRemoveMark) return;
-                  event.preventDefault();
+                onPointerDown: (event: React.PointerEvent) => {
+                  if (event.button === 1 || spaceHeldRef.current) return;
+                  if (viewer === 'player' && event.shiftKey) return;
+                  if (!clickable || event.button !== 0) return;
                   event.stopPropagation();
-                  onRemoveMark(mark.id);
                 },
-                style: { cursor: markTool ? 'inherit' : 'pointer' },
+                onClick: (event: React.MouseEvent) => {
+                  if (!clickable) return;
+                  event.stopPropagation();
+                  onMarkClick?.(mark);
+                },
+                style: { cursor: clickable ? 'pointer' : 'inherit' },
               };
               if (mark.kind === 'drawing' && mark.points && mark.points.length >= 2) {
                 return (
@@ -1405,6 +1766,19 @@ export const MapBoard: React.FC<{
                 />
               )
             )}
+            {liveShape && liveShapeLabel && Math.hypot(liveShape.dx, liveShape.dy) >= 8 && (
+              <text
+                x={liveShape.x + liveShape.dx + grid.cell * 0.25}
+                y={liveShape.y + liveShape.dy - grid.cell * 0.25}
+                fill="#ffffff"
+                stroke="rgba(0,0,0,0.85)"
+                strokeWidth={5}
+                paintOrder="stroke"
+                style={{ fontSize: Math.max(16, grid.cell * 0.34), fontWeight: 700, pointerEvents: 'none' }}
+              >
+                {liveShapeLabel}
+              </text>
+            )}
           </svg>
         )}
         {pinMarks.map((mark) => {
@@ -1428,12 +1802,6 @@ export const MapBoard: React.FC<{
                 } as React.CSSProperties
               }
               onPointerDown={onMarkDown(mark)}
-              onContextMenu={(event) => {
-                if (viewer !== 'master' || !onRemoveMark) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onRemoveMark(mark.id);
-              }}
               title={mark.note ? 'Нажмите, чтобы открыть заметку' : undefined}
             >
               {mark.kind === 'icon' ? <GameIcon name={mark.icon} kind="item" /> : mark.text}
@@ -1596,8 +1964,49 @@ export const MapBoard: React.FC<{
           {dragged.group.length > 1 && <span className="ui-board__carry-count">×{dragged.group.length}</span>}
         </div>
       )}
-      <div className="ui-board__zoom" aria-hidden>
-        {Math.round(camera.zoom * 100)}%
+      {/* Off-screen ping direction indicators so players notice pings outside their current viewport. */}
+      {(() => {
+        const rect = viewport.current?.getBoundingClientRect();
+        if (!rect || pings.length === 0) return null;
+        const pad = 28;
+        return pings.map((ping) => {
+          const sx = camera.x + ping.x * camera.zoom;
+          const sy = camera.y + ping.y * camera.zoom;
+          if (sx >= 0 && sx <= rect.width && sy >= 0 && sy <= rect.height) return null;
+          const cx = rect.width / 2;
+          const cy = rect.height / 2;
+          const angle = Math.atan2(sy - cy, sx - cx);
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          const tx = cos !== 0 ? ((cos > 0 ? rect.width - pad : pad) - cx) / cos : Infinity;
+          const ty = sin !== 0 ? ((sin > 0 ? rect.height - pad : pad) - cy) / sin : Infinity;
+          const t = Math.min(Math.abs(tx), Math.abs(ty));
+          const ex = Math.max(pad, Math.min(rect.width - pad, cx + cos * t));
+          const ey = Math.max(pad, Math.min(rect.height - pad, cy + sin * t));
+          const deg = Math.round((angle * 180) / Math.PI);
+          return (
+            <div key={`off-${ping.id}`} className="ui-ping-arrow" style={{ left: ex, top: ey }} aria-hidden>
+              <span style={{ display: 'inline-block', transform: `rotate(${deg}deg)` }}>➤</span>
+              <span>{ping.by}</span>
+            </div>
+          );
+        });
+      })()}
+      {showHelp && (
+        <div className="ui-board__help" aria-hidden>
+          Shift+тянуть — линейка · Alt+клик — пинг · WASD/QEZC — шаг/камера · Space/СКМ — панорама
+        </div>
+      )}
+      <div className="ui-board__zoom" onPointerDown={(e) => e.stopPropagation()}>
+        <button type="button" onClick={() => zoomBy(1 / 1.25)} title="Отдалить" aria-label="Отдалить">
+          −
+        </button>
+        <button type="button" onClick={zoomReset} title="Сбросить масштаб к 100%" aria-label="Масштаб 100%">
+          {Math.round(camera.zoom * 100)}%
+        </button>
+        <button type="button" onClick={() => zoomBy(1.25)} title="Приблизить" aria-label="Приблизить">
+          +
+        </button>
       </div>
     </div>
   );

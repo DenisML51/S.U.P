@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { initiativeModifier, resetTurn } from '@itd/game-logic';
-import type { Character } from '@itd/schema';
+import { initiativeModifier, resetTurn, setSpentActions, spentActionsOf, turnSpeedFeet } from '@itd/game-logic';
+import type { Character, PartyMapDto } from '@itd/schema';
 import { useCharacterStore } from '../../store/useCharacterStore';
 import { usePartyMaps } from '../../store/useMapStore';
-import { useTableOfCharacter } from '../../store/usePartyStore';
+import { usePartyStore, useTableOfCharacter } from '../../store/usePartyStore';
 import { useNavStore } from '../../store/useNavStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { PlayerMapBackdrop } from '../map/PlayerMapBackdrop';
@@ -111,9 +111,12 @@ const CombatLog: React.FC<{ character: Character }> = ({ character }) => {
 const CombatHud: React.FC<{
   character: Character;
   hasMap: boolean;
+  activeMap?: PartyMapDto | null;
   mapName?: string | null;
   compact: boolean;
   onToggleCompact: () => void;
+  hudHidden: boolean;
+  onToggleHudHidden: () => void;
   followTurn: boolean;
   onToggleFollowTurn: () => void;
   onFocusHero: () => void;
@@ -122,9 +125,12 @@ const CombatHud: React.FC<{
 }> = ({
   character,
   hasMap,
+  activeMap,
   mapName,
   compact,
   onToggleCompact,
+  hudHidden,
+  onToggleHudHidden,
   followTurn,
   onToggleFollowTurn,
   onFocusHero,
@@ -135,20 +141,30 @@ const CombatHud: React.FC<{
   const goToCharacterList = useCharacterStore((s) => s.goToCharacterList);
   const go = useNavStore((s) => s.go);
   const updateCharacter = useCharacterStore((s) => s.updateCharacter);
+  const dashCombat = usePartyStore((s) => s.dashCombat);
   const dialogs = useSheetDialogs();
   const roll = useRolls();
   const [combat, setCombat] = useCombatState(character.id);
+  const [soloDashed, setSoloDashed] = useState(false);
   const [showCompactLog, setShowCompactLog] = useState(false);
   const userId = useSessionStore((s) => s.user?.id);
   // A hero at a party's table fights the party's fight: the master starts it and the turns are shared.
   // Between sessions the hero fights on their own, as if they had no party.
   const { party } = useTableOfCharacter(character.id);
   const partyFight = party?.combat ?? null;
-  const partyInitiative = partyFight?.combatants.find(
-    (c) =>
-      c.kind === 'hero' &&
-      party?.heroes.some((hero) => hero.id === c.refId && hero.characterId === character.id),
-  )?.initiative;
+  const heroSeat = party?.heroes.find((hero) => hero.characterId === character.id);
+  const myCombatant =
+    partyFight && heroSeat
+      ? partyFight.combatants.find((c) => c.kind === 'hero' && c.refId === heroSeat.id)
+      : undefined;
+  const partyInitiative = myCombatant?.initiative;
+  const isMyMapTurn =
+    Boolean(hasMap && activeMap && party && partyFight?.phase === 'active' && myCombatant) &&
+    partyFight!.currentCombatantId === myCombatant!.id &&
+    (!partyFight!.mapId || partyFight!.mapId === activeMap!.id);
+  const baseSpeedFeet = activeMap ? turnSpeedFeet(character, activeMap.grid) : character.speed;
+  const maxTurnFeet = myCombatant?.dashed ? baseSpeedFeet * 2 : baseSpeedFeet;
+  const remainingFeet = isMyMapTurn && myCombatant ? Math.max(0, maxTurnFeet - myCombatant.moved) : null;
   const inCombat = party ? partyFight !== null : combat.inCombat;
   useTurnLock(character.id);
 
@@ -163,12 +179,30 @@ const CombatHud: React.FC<{
     setCombat({ inCombat: true, round: 1, initiative });
   };
   const nextTurn = () => {
+    setSoloDashed(false);
     updateCharacter((doc) => resetTurn(doc));
     setCombat({ ...combat, round: combat.round + 1 });
   };
   const finish = () => {
+    setSoloDashed(false);
     updateCharacter((doc) => resetTurn(doc), { log: { message: 'Бой окончен', type: 'other' } });
     setCombat(IDLE);
+  };
+
+  const dashed = Boolean(myCombatant?.dashed || (!party && soloDashed));
+  const canDash = Boolean(
+    !dashed && (isMyMapTurn || (!party && combat.inCombat)),
+  );
+  const performDash = () => {
+    if (!canDash) return;
+    if (isMyMapTurn && party) {
+      void dashCombat(party.id);
+    } else if (!party && combat.inCombat) {
+      setSoloDashed(true);
+    }
+    updateCharacter((doc) => setSpentActions(doc, 'action', spentActionsOf(doc).action + 1), {
+      log: { message: 'Рывок (скорость ×2)', type: 'other' },
+    });
   };
 
   // The fight's state and its controls: the party's turn order at a table, the hero's own rounds alone.
@@ -234,6 +268,10 @@ const CombatHud: React.FC<{
         character={character}
         initiative={party ? (partyInitiative ?? null) : combat.inCombat ? combat.initiative : null}
         onInitiative={party ? undefined : start}
+        dashed={dashed}
+        canDash={canDash}
+        remainingFeet={remainingFeet}
+        onDash={performDash}
       />
     </div>
   );
@@ -267,6 +305,33 @@ const CombatHud: React.FC<{
       />
     );
 
+  if (hasMap && hudHidden) {
+    return (
+      <div className="pointer-events-none absolute right-4 top-4 z-20 flex items-center gap-2">
+        {isMyMapTurn && remainingFeet !== null && party && (
+          <div className="pointer-events-auto flex items-center gap-1.5 rounded bg-bg-deep/90 px-2.5 py-1 text-xs text-ink ring-1 ring-frame/60 backdrop-blur-sm">
+            <span className="tabular-nums font-semibold">
+              {remainingFeet} / {maxTurnFeet} фт{myCombatant?.dashed ? ' · Рывок' : ''}
+            </span>
+            {!myCombatant?.dashed && (
+              <Button size="sm" variant="primary" onClick={() => void dashCombat(party.id)}>
+                Рывок ×2
+              </Button>
+            )}
+          </div>
+        )}
+        <div className="pointer-events-auto flex items-center gap-1 rounded bg-bg-deep/85 p-1 ring-1 ring-line/70 backdrop-blur-sm">
+          <IconButton label="К моему герою" onClick={onFocusHero}>
+            <GameIcon name="compass" kind="item" size={18} />
+          </IconButton>
+          <Button size="sm" variant="primary" onClick={onToggleHudHidden}>
+            Показать HUD
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <motion.header
@@ -284,21 +349,36 @@ const CombatHud: React.FC<{
           >
             {goTable ? 'К столу' : 'Лист'}
           </Button>
-          {!compact && (
-            <button
-              type="button"
-              onClick={() => setViewMode('tabs')}
-              title="Открыть лист персонажа"
-              className="min-w-0 text-left transition hover:opacity-80"
-            >
-              <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
-              <div className="text-xs text-ink-faint">{character.level} уровень</div>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setViewMode('tabs')}
+            title="Открыть лист персонажа"
+            className="min-w-0 text-left transition hover:opacity-80"
+          >
+            <div className="ui-display truncate text-xl leading-tight text-ink">{character.name}</div>
+            <div className="text-xs text-ink-faint">{character.level} уровень</div>
+          </button>
         </div>
         <div className="pointer-events-auto absolute left-1/2 top-4 z-10 -translate-x-1/2">{fight}</div>
         <div className="pointer-events-auto ml-auto flex items-center gap-1">
           <SyncStatus className="mr-2" />
+          {isMyMapTurn && remainingFeet !== null && party && (
+            <div className="ui-board__speed mr-1 flex items-center gap-2 text-xs text-ink">
+              <span className="tabular-nums font-semibold">
+                Ход: {remainingFeet} / {maxTurnFeet} фт{myCombatant?.dashed ? ' · Рывок' : ''}
+              </span>
+              {!myCombatant?.dashed && (
+                <button
+                  type="button"
+                  onClick={() => void dashCombat(party.id)}
+                  className="rounded bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-ink transition hover:brightness-110"
+                  title="Действие «Рывок»: удваивает скорость перемещения в этом ходу"
+                >
+                  Рывок ×2
+                </button>
+              )}
+            </div>
+          )}
           <Button
             size="sm"
             variant={compact ? 'primary' : 'ghost'}
@@ -307,6 +387,16 @@ const CombatHud: React.FC<{
           >
             {compact ? 'Полный HUD' : 'Компактный'}
           </Button>
+          {hasMap && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onToggleHudHidden}
+              title="Свернуть боевой HUD для свободного обзора карты"
+            >
+              Свернуть HUD
+            </Button>
+          )}
           {compact && (
             <IconButton
               label={showCompactLog ? 'Скрыть журнал боя' : 'Журнал боя'}
@@ -370,6 +460,10 @@ const CombatHud: React.FC<{
           locked={locked}
           initiative={party ? (partyInitiative ?? null) : combat.inCombat ? combat.initiative : null}
           mapName={mapName}
+          dashed={dashed}
+          canDash={canDash}
+          remainingFeet={remainingFeet}
+          onDash={performDash}
           onInitiative={party ? undefined : start}
           onOpenSheet={() => setViewMode('tabs')}
           onHoverRange={hasMap ? onHoverRange : undefined}
@@ -501,6 +595,7 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
   const [rangeFeet, setRangeFeet] = useState<number | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
   const [compact, toggleCompact] = useHudCompact();
+  const [hudHidden, setHudHidden] = useState(false);
   // While the party's table is open (a session or a fight running) the fight is in the party's world,
   // whatever the hero's own setting; between sessions the hero is on their own, in their own world.
   const { party, listed, atTable } = useTableOfCharacter(character?.id);
@@ -537,8 +632,10 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
             heroTokenId={heroPlacement.token.id}
             userId={userId}
             focusNonce={focusNonce}
+            focusOffsetY={hudHidden ? 0 : compact ? -56 : -110}
             rangeFeet={rangeFeet}
             followTurn={followTurn}
+            showHelp={hudHidden}
           />
         ) : (
           /* The setting's atmosphere (a world's own scenery) behind the bar, not the hero's art. */
@@ -547,9 +644,12 @@ export const CombatScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenS
         <CombatHud
           character={character}
           hasMap={heroPlacement !== null}
+          activeMap={heroPlacement?.map ?? null}
           mapName={heroPlacement?.map.name ?? null}
           compact={compact}
           onToggleCompact={toggleCompact}
+          hudHidden={hudHidden}
+          onToggleHudHidden={() => setHudHidden((v) => !v)}
           followTurn={followTurn}
           onToggleFollowTurn={() => setFollowTurn((v) => !v)}
           onFocusHero={() => setFocusNonce(Date.now())}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MAP_LIMITS, type Setting } from '@itd/schema';
 import { Dialog } from '../../ui/Dialog';
 import { Button } from '../../ui/primitives';
@@ -18,7 +18,7 @@ const MIN_FRAC = 0.04;
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-async function renderLosslessCrop(
+async function renderCroppedImage(
   image: HTMLImageElement,
   frame: Frame,
 ): Promise<{ blob: Blob; x: number; y: number; width: number; height: number }> {
@@ -32,9 +32,11 @@ async function renderLosslessCrop(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available');
   ctx.drawImage(image, x, y, width, height, 0, 0, width, height);
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Encoding failed'))), 'image/png'),
-  );
+  const toBlob = (mime: string, quality?: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), mime, quality));
+  let blob = await toBlob('image/webp', 0.92);
+  if (!blob || blob.type !== 'image/webp') blob = await toBlob('image/jpeg', 0.92);
+  if (!blob) throw new Error('Encoding failed');
   return { blob, x, y, width, height };
 }
 
@@ -53,6 +55,10 @@ export const MapCropDialog: React.FC<{
   const [frame, setFrame] = useState<Frame>(FULL_FRAME);
   const [nat, setNat] = useState<{ width: number; height: number } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) setFrame(FULL_FRAME);
+  }, [open, sourceUrl]);
 
   const startDrag = (event: React.PointerEvent, handle: Handle) => {
     const box = imgRef.current?.getBoundingClientRect();
@@ -103,7 +109,7 @@ export const MapCropDialog: React.FC<{
     if (!imgRef.current || busy) return;
     setBusy(true);
     try {
-      const result = await renderLosslessCrop(imgRef.current, frame);
+      const result = await renderCroppedImage(imgRef.current, frame);
       await onCropped(result);
     } finally {
       setBusy(false);

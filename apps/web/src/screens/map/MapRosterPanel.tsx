@@ -32,6 +32,7 @@ export const MapRosterPanel: React.FC<{
   pickedHeroes: string[];
   onPickedHeroesChange: (ids: string[]) => void;
   onPlace: (payload: RosterDragPayload) => void;
+  onGatherParty?: () => void;
   onRemoveToken: (tokenId: string) => void;
   onToggleHidden: (tokenId: string, hidden: boolean) => void;
   onFocusToken: (mapId: string, tokenId: string) => void;
@@ -43,12 +44,16 @@ export const MapRosterPanel: React.FC<{
   pickedHeroes,
   onPickedHeroesChange,
   onPlace,
+  onGatherParty,
   onRemoveToken,
   onToggleHidden,
   onFocusToken,
   onCreateNpc,
 }) => {
   const [propName, setPropName] = useState('');
+  const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const toggleGroup = (key: string) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const heroToken = new Map<string, { map: PartyMapDto; token: MapTokenDto }>();
   const npcToken = new Map<string, { map: PartyMapDto; token: MapTokenDto }>();
@@ -59,7 +64,9 @@ export const MapRosterPanel: React.FC<{
     }
   }
 
-  const npcs = party.npcs ?? [];
+  const needle = query.trim().toLowerCase();
+  const visibleHeroes = party.heroes.filter((h) => !needle || h.name.toLowerCase().includes(needle));
+  const npcs = (party.npcs ?? []).filter((n) => !needle || n.name.toLowerCase().includes(needle));
   const enemies = npcs.filter((n) => n.disposition === 'hostile');
   const allies = npcs.filter((n) => n.disposition === 'friendly');
 
@@ -158,7 +165,12 @@ export const MapRosterPanel: React.FC<{
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
+      <Input
+        value={query}
+        placeholder="Поиск героя или НПС…"
+        onChange={(e) => setQuery(e.target.value)}
+      />
       <p className="text-xs text-ink-faint">
         Перетащите фишку на карту или на миниатюру локации слева. Shift+клик по героям — выбрать группу для переноса.
       </p>
@@ -166,25 +178,44 @@ export const MapRosterPanel: React.FC<{
       {/* Party heroes */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <SectionTitle>Отряд ({party.heroes.length})</SectionTitle>
-          {pickedHeroes.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => onPickedHeroesChange([])}>
-              Сбросить ({pickedHeroes.length})
-            </Button>
-          )}
+          <button type="button" onClick={() => toggleGroup('heroes')} className="flex items-center gap-1.5 text-left">
+            <span className="text-[10px] text-ink-faint">{collapsed.heroes ? '▸' : '▾'}</span>
+            <SectionTitle>Отряд ({visibleHeroes.length})</SectionTitle>
+          </button>
+          <div className="flex items-center gap-1">
+            {pickedHeroes.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => onPickedHeroesChange([])}>
+                Сбросить ({pickedHeroes.length})
+              </Button>
+            )}
+            {onGatherParty && party.heroes.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={onGatherParty}
+                title="Перенести всех героев партии на открытую карту в точку входа"
+              >
+                Собрать сюда
+              </Button>
+            )}
+          </div>
         </div>
 
-        {pickedHeroes.length > 0 && (
-          <div className="rounded border border-frame-bright/60 bg-frame/10 px-2.5 py-2 text-xs text-ink">
-            Выбрано героев: {pickedHeroes.length} — перетащите на карту слева или на поле.
-          </div>
-        )}
+        {!collapsed.heroes && (
+          <>
+            {pickedHeroes.length > 0 && (
+              <div className="rounded border border-frame-bright/60 bg-frame/10 px-2.5 py-2 text-xs text-ink">
+                Выбрано героев: {pickedHeroes.length} — перетащите на карту слева или на поле.
+              </div>
+            )}
 
-        {party.heroes.length === 0 ? (
-          <p className="text-xs text-ink-faint">За столом пока нет героев.</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {party.heroes.map((hero) => {
+            {visibleHeroes.length === 0 ? (
+              <p className="text-xs text-ink-faint">
+                {party.heroes.length === 0 ? 'За столом пока нет героев.' : 'Нет совпадений.'}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {visibleHeroes.map((hero) => {
               const where = heroToken.get(hero.id);
               const picked = pickedHeroes.includes(hero.id);
               const payload: RosterDragPayload = { kind: 'hero', heroId: hero.id };
@@ -246,84 +277,104 @@ export const MapRosterPanel: React.FC<{
                     </Button>
                   )}
                 </li>
-              );
-            })}
-          </ul>
+                );
+              })}
+              </ul>
+            )}
+          </>
         )}
       </section>
 
       {/* Hostile NPCs */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <SectionTitle>Враги ({enemies.length})</SectionTitle>
+          <button type="button" onClick={() => toggleGroup('enemies')} className="flex items-center gap-1.5 text-left">
+            <span className="text-[10px] text-ink-faint">{collapsed.enemies ? '▸' : '▾'}</span>
+            <SectionTitle>Враги ({enemies.length})</SectionTitle>
+          </button>
           <Button size="sm" variant="ghost" onClick={() => onCreateNpc('hostile')}>
             + НПС
           </Button>
         </div>
-        {enemies.length === 0 ? (
-          <p className="text-xs text-ink-faint">Врагов пока нет.</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">{enemies.map((npc) => renderNpcRow(npc, 'danger'))}</ul>
+        {!collapsed.enemies && (
+          enemies.length === 0 ? (
+            <p className="text-xs text-ink-faint">Врагов пока нет.</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">{enemies.map((npc) => renderNpcRow(npc, 'danger'))}</ul>
+          )
         )}
       </section>
 
       {/* Friendly NPCs */}
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between">
-          <SectionTitle>Союзники ({allies.length})</SectionTitle>
+          <button type="button" onClick={() => toggleGroup('allies')} className="flex items-center gap-1.5 text-left">
+            <span className="text-[10px] text-ink-faint">{collapsed.allies ? '▸' : '▾'}</span>
+            <SectionTitle>Союзники ({allies.length})</SectionTitle>
+          </button>
           <Button size="sm" variant="ghost" onClick={() => onCreateNpc('friendly')}>
             + НПС
           </Button>
         </div>
-        {allies.length === 0 ? (
-          <p className="text-xs text-ink-faint">Союзников пока нет.</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">{allies.map((npc) => renderNpcRow(npc, 'success'))}</ul>
+        {!collapsed.allies && (
+          allies.length === 0 ? (
+            <p className="text-xs text-ink-faint">Союзников пока нет.</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">{allies.map((npc) => renderNpcRow(npc, 'success'))}</ul>
+          )
         )}
       </section>
 
       {/* Props */}
       <section className="flex flex-col gap-2">
-        <SectionTitle>Предметы</SectionTitle>
-        <div className="grid grid-cols-2 gap-1.5">
-          {PROP_PRESETS.map((preset) => {
-            const payload: RosterDragPayload = { kind: 'prop', label: preset.label, icon: preset.icon, size: preset.size };
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                draggable
-                onDragStart={startDrag(payload)}
-                onClick={() => onPlace(payload)}
-                className="flex cursor-grab items-center gap-2 rounded border border-line/60 bg-inset/50 px-2.5 py-1.5 text-left text-xs text-ink hover:border-frame/70 active:cursor-grabbing"
-              >
-                <GameIcon name={preset.icon} kind="item" size={14} className="shrink-0 text-ink-muted" />
-                <span className="truncate">{preset.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <form
-          className="flex gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const label = propName.trim();
-            if (!label) return;
-            onPlace({ kind: 'prop', label, icon: 'open-treasure-chest' });
-            setPropName('');
-          }}
-        >
-          <Input
-            value={propName}
-            maxLength={MAP_LIMITS.tokenLabel}
-            placeholder="Свой предмет…"
-            onChange={(e) => setPropName(e.target.value)}
-            className="min-w-0 flex-1"
-          />
-          <Button type="submit" size="sm" disabled={!propName.trim()}>
-            +
-          </Button>
-        </form>
+        <button type="button" onClick={() => toggleGroup('props')} className="flex items-center gap-1.5 self-start text-left">
+          <span className="text-[10px] text-ink-faint">{collapsed.props ? '▸' : '▾'}</span>
+          <SectionTitle>Предметы</SectionTitle>
+        </button>
+        {!collapsed.props && (
+          <>
+            <p className="text-[11px] text-ink-faint">Удерживайте Shift при клике по карте, чтобы поставить несколько предметов подряд.</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {PROP_PRESETS.map((preset) => {
+                const payload: RosterDragPayload = { kind: 'prop', label: preset.label, icon: preset.icon, size: preset.size };
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    draggable
+                    onDragStart={startDrag(payload)}
+                    onClick={() => onPlace(payload)}
+                    className="flex cursor-grab items-center gap-2 rounded border border-line/60 bg-inset/50 px-2.5 py-1.5 text-left text-xs text-ink hover:border-frame/70 active:cursor-grabbing"
+                  >
+                    <GameIcon name={preset.icon} kind="item" size={14} className="shrink-0 text-ink-muted" />
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <form
+              className="flex gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const label = propName.trim();
+                if (!label) return;
+                onPlace({ kind: 'prop', label, icon: 'open-treasure-chest' });
+                setPropName('');
+              }}
+            >
+              <Input
+                value={propName}
+                maxLength={MAP_LIMITS.tokenLabel}
+                placeholder="Свой предмет…"
+                onChange={(e) => setPropName(e.target.value)}
+                className="min-w-0 flex-1"
+              />
+              <Button type="submit" size="sm" disabled={!propName.trim()}>
+                +
+              </Button>
+            </form>
+          </>
+        )}
       </section>
     </div>
   );

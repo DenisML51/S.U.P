@@ -159,7 +159,17 @@ export const MapToken: React.FC<MapTokenProps> = ({
               <GameIcon name={c.icon} kind="item" />
             </span>
           ))}
-          {conditions.length > 4 && <span className="ui-map-token__condition ui-map-token__condition--more">+{conditions.length - 4}</span>}
+          {conditions.length > 4 && (
+            <span
+              className="ui-map-token__condition ui-map-token__condition--more"
+              title={conditions
+                .slice(4)
+                .map((c) => c.name)
+                .join(', ')}
+            >
+              +{conditions.length - 4}
+            </span>
+          )}
         </span>
       )}
       {copy !== undefined && <span className="ui-map-token__copy">{copy}</span>}

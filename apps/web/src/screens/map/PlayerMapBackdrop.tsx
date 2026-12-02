@@ -6,12 +6,13 @@ import { assetUrl } from '../../data/api/client';
 import { useMapPings, useMapStore, useMapTitle, useTriggerTexts } from '../../store/useMapStore';
 import { Dialog } from '../../ui/Dialog';
 import { Prose } from '../../ui/Prose';
+import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { Button } from '../../ui/primitives';
 import { FogCanvas } from './FogCanvas';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard } from './MapBoard';
 import { MarkNoteDialog, toBoardMark } from './markView';
-import { toBoardToken } from './tokenView';
+import { toBoardTokens } from './tokenView';
 
 /**
  * The live table map behind the player's combat HUD. Replaces `SettingBackdrop` while a session is
@@ -27,11 +28,15 @@ export const PlayerMapBackdrop: React.FC<{
   userId: string | undefined;
   /** Bumped when the player clicks "К моему герою". */
   focusNonce: number;
+  /** Vertical offset in px for camera focus so the hero centers above the bottom HUD. */
+  focusOffsetY?: number;
   /** Hovered attack/spell range in feet from the hotbar. */
   rangeFeet: number | null;
   /** Whether the camera follows whichever token has the active turn in combat. */
   followTurn: boolean;
-}> = ({ party, character, map, heroTokenId, userId, focusNonce, rangeFeet, followTurn }) => {
+  /** Show compact hotkey help bar when HUD is collapsed. */
+  showHelp?: boolean;
+}> = ({ party, character, map, heroTokenId, userId, focusNonce, focusOffsetY = 0, rangeFeet, followTurn, showHelp = false }) => {
   const moveToken = useMapStore((s) => s.moveToken);
   const ping = useMapStore((s) => s.ping);
   const clearTitle = useMapStore((s) => s.clearTitle);
@@ -69,37 +74,40 @@ export const PlayerMapBackdrop: React.FC<{
     if (focusNonce > 0) setFocus({ tokenId: heroTokenId, nonce: focusNonce });
   }, [focusNonce, heroTokenId]);
 
-  // Optional camera follow on active combat turn.
+  // Optional camera follow on active combat turn (react ONLY to turn change, never to steps or HP updates).
+  const combatRef = useRef(party.combat);
+  combatRef.current = party.combat;
   const activeCombatantId = party.combat?.phase === 'active' ? party.combat.currentCombatantId : null;
   useEffect(() => {
-    if (!followTurn || !activeCombatantId || !party.combat) return;
-    const combatant = party.combat.combatants.find((c) => c.id === activeCombatantId);
+    const combat = combatRef.current;
+    if (!followTurn || !activeCombatantId || !combat) return;
+    if (combat.mapId && combat.mapId !== mapRef.current.id) return;
+    const combatant = combat.combatants.find((c) => c.id === activeCombatantId);
     if (!combatant) return;
     const tok = mapRef.current.tokens.find((t) =>
       combatant.kind === 'hero' ? t.kind === 'hero' && t.heroId === combatant.refId : t.kind === 'npc' && t.npcId === combatant.refId,
     );
     if (tok) setFocus({ tokenId: tok.id, nonce: Date.now() });
-  }, [followTurn, activeCombatantId, party.combat]);
+  }, [followTurn, activeCombatantId]);
 
   const tokens = useMemo(
-    () =>
-      map.tokens.flatMap((t) => {
-        const view = toBoardToken(t, party, viewer, userId);
-        return view ? [view] : [];
-      }),
+    () => toBoardTokens(map.tokens, party, viewer, userId),
     [map.tokens, party, viewer, userId],
   );
 
   const marks = useMemo(() => map.marks.map(toBoardMark), [map.marks]);
   const heroToken = map.tokens.find((t) => t.id === heroTokenId);
 
-  // Turn speed budget for the player's hero during combat (master moves without limit).
+  // Turn speed budget for the player's hero during combat on this map (master moves without limit).
   const heroSeat = party.heroes.find((h) => h.characterId === character.id);
+  const inThisMapCombat =
+    party.combat?.phase === 'active' && (!party.combat.mapId || party.combat.mapId === map.id);
   const heroCombatant =
-    party.combat?.phase === 'active' && heroSeat
-      ? party.combat.combatants.find((c) => c.kind === 'hero' && c.refId === heroSeat.id)
+    inThisMapCombat && heroSeat
+      ? party.combat!.combatants.find((c) => c.kind === 'hero' && c.refId === heroSeat.id)
       : undefined;
-  const maxFeet = turnSpeedFeet(character, map.grid);
+  const baseFeet = turnSpeedFeet(character, map.grid);
+  const maxFeet = heroCombatant?.dashed ? baseFeet * 2 : baseFeet;
   const speedLeft =
     viewer === 'player' && heroCombatant && party.combat?.currentCombatantId === heroCombatant.id
       ? (tokenId: string) => (tokenId === heroTokenId ? Math.max(0, maxFeet - heroCombatant.moved) : undefined)
@@ -107,10 +115,11 @@ export const PlayerMapBackdrop: React.FC<{
 
   return (
     <div className="absolute inset-0 z-0">
+      <SettingBackdrop setting={party.setting} strength={0.85} frame={false} />
       <AnimatePresence mode="wait">
         <motion.div
           key={map.id}
-          className="h-full w-full"
+          className="relative z-[1] h-full w-full"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -150,6 +159,8 @@ export const PlayerMapBackdrop: React.FC<{
                 : null
             }
             focus={focus}
+            focusOffsetY={focusOffsetY}
+            showHelp={showHelp}
             onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path)}
             onPing={(at) => void ping(party.id, map.id, at)}
             onMarkClick={(clicked) => {

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { rulesOf, type FeatureOrigin } from '@itd/game-logic';
 import type { Character } from '@itd/schema';
+import { GameIcon, tileStyle } from '../../../ui/GameIcon';
 import { Ledger, LedgerGroup, LedgerRow } from '../../../ui/Ledger';
 import { Panel } from '../../../ui/primitives';
 import { plainText } from '../../../ui/text';
@@ -30,6 +31,8 @@ interface FeatureRow {
   id: string;
   name: string;
   description: string;
+  iconName?: string;
+  color?: string;
   /** What it was picked in or what it is ("Боевой стиль", "Черта"), when the name alone does not say. */
   from?: string;
 }
@@ -82,10 +85,12 @@ function useFeatureGroups(character: Character): { title: string; rows: FeatureR
   }, [build, traits, abilities, origins]);
 }
 
-const pick = (entry: { id: string; name: string; description?: string; grant?: string }) => ({
+const pick = (entry: { id: string; name: string; description?: string; iconName?: string; color?: string; grant?: string }) => ({
   id: entry.id,
   name: entry.name,
   description: entry.description ?? '',
+  iconName: entry.iconName,
+  color: entry.color,
   grant: entry.grant,
 });
 
@@ -136,6 +141,17 @@ export const PersonaSection: React.FC<{ character: Character }> = ({ character }
                       key={row.id}
                       title={row.name}
                       meta={[row.from, plainText(row.description)].filter(Boolean).join(' · ')}
+                      leading={
+                        row.iconName ? (
+                          <span
+                            className="ui-hud-slot ui-hud-slot--tile grid h-7 w-7 shrink-0 place-items-center"
+                            style={tileStyle(row.color)}
+                            data-kind="ability"
+                          >
+                            <GameIcon name={row.iconName} kind="ability" size={18} className="ui-hud-slot__icon" />
+                          </span>
+                        ) : undefined
+                      }
                       selected={dialogs.isSelected(row.kind, row.id)}
                       onOpen={() => dialogs.openEntry(row.kind, row.id)}
                     />

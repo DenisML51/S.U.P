@@ -135,6 +135,8 @@ export const MapLightSchema = z.object({
   dimFeet: z.number().min(0).max(300),
   color: hexColor.default('#f5d08a'),
   label: z.string().trim().max(60).optional(),
+  /** Optional token this light is attached to (e.g. a torch or Light spell carried by a hero). */
+  tokenId: z.uuid().nullable().optional(),
 });
 export type MapLight = z.infer<typeof MapLightSchema>;
 
@@ -439,8 +441,17 @@ export interface MapTokenDto {
   crop: TokenCrop | null;
   label: string;
   icon: string | null;
-  /** Attached on list for NPC tokens so players see their name, side, portrait, skull and conditions without HP. */
+  /** Attached on list/mutations for NPC tokens so viewers keep name, side, portrait, skull and conditions without HP. */
   npc?: MapTokenNpcView;
+  /** Returned by `moveToken` when fog of war is enabled so the player's fog updates immediately without waiting for a second GET. */
+  vision?: MapVisionDto;
+}
+
+export interface MapExploredOverlayDto {
+  /** Base64 bitmask of cells revealed by brush or explored by any hero (master-only). */
+  explored: string;
+  columns: number;
+  rows: number;
 }
 
 export interface PartyMapDto {
@@ -465,6 +476,8 @@ export interface PartyMapDto {
   lights: MapLight[];
   /** Present for players when fog of war is enabled on this map. */
   vision?: MapVisionDto;
+  /** Master-only overlay of manually brushed / explored cells when fog is enabled. */
+  exploredOverlay?: MapExploredOverlayDto;
   createdAt: string;
   updatedAt: string;
 }

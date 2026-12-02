@@ -34,7 +34,7 @@ import { ACTION_TYPES } from '../../ui/actionTypes';
 import { CharacterArt } from '../../ui/CharacterArt';
 import { NumberField } from '../../ui/forms';
 import { CONDITION_ICONS, CatalogIcon, GameIcon } from '../../ui/GameIcon';
-import { Panel, cx } from '../../ui/primitives';
+import { Button, Panel, cx } from '../../ui/primitives';
 import { LevelReady } from '../../ui/ornaments';
 import { IconAdvantage, IconAmmunition, IconCoins, IconDisadvantage } from '../../ui/icons';
 import { useEndConcentration, useEndFeature } from '../sheet/Concentration';
@@ -640,10 +640,26 @@ export const CombatStats: React.FC<{
   initiative: number | null;
   /** Rolls initiative and starts a fight; absent when the fight is a party's, started by its master. */
   onInitiative?: () => void;
-}> = ({ character, initiative, onInitiative }) => {
+  dashed?: boolean;
+  canDash?: boolean;
+  remainingFeet?: number | null;
+  onDash?: () => void;
+}> = ({ character, initiative, onInitiative, dashed = false, canDash = false, remainingFeet = null, onDash }) => {
   const dialogs = useSheetDialogs();
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const speedRef = useRef<HTMLButtonElement>(null);
   const casters = character.casters ?? [];
-  const stats: { label: string; value: React.ReactNode; onClick?: () => void; hint: string }[] = [
+  const baseSpeed = speedOf(character);
+  const displaySpeed =
+    remainingFeet !== null ? remainingFeet : dashed ? baseSpeed * 2 : baseSpeed;
+  const stats: {
+    label: string;
+    value: React.ReactNode;
+    onClick?: () => void;
+    hint: string;
+    ref?: React.RefObject<HTMLButtonElement>;
+    accent?: boolean;
+  }[] = [
     {
       label: 'КБ',
       value: armorClassOf(character),
@@ -658,9 +674,12 @@ export const CombatStats: React.FC<{
     },
     { label: 'Мастер.', value: formatModifier(character.proficiencyBonus), hint: 'Бонус мастерства' },
     {
-      label: 'Скор.',
-      value: speedOf(character),
-      hint: speedHint(character),
+      label: dashed ? 'Рывок' : 'Скор.',
+      value: displaySpeed,
+      onClick: () => setSpeedOpen((v) => !v),
+      hint: `${speedHint(character)} · Нажмите для рывка`,
+      ref: speedRef,
+      accent: dashed,
     },
     {
       label: character.spellcastingDifficultyName || 'СЛ',
@@ -670,27 +689,64 @@ export const CombatStats: React.FC<{
     },
   ];
   return (
-    <Panel className="ui-hud-strip !gap-0 divide-x divide-line/60 max-lg:w-full">
-      <RollModeIcons />
-      {stats.map((stat) => {
-        const Tag = stat.onClick ? 'button' : 'div';
-        return (
-          <Tag
-            key={stat.label}
-            type={stat.onClick ? 'button' : undefined}
-            onClick={stat.onClick}
-            title={stat.hint}
-            className={cx(
-              'flex min-w-[3.6rem] flex-col items-center px-3 max-lg:min-w-0 max-lg:flex-1 max-lg:px-1',
-              stat.onClick && 'transition-colors hover:text-frame-bright',
-            )}
-          >
-            <span className="text-[10px] uppercase tracking-[0.14em] text-ink-faint max-lg:max-w-full max-lg:truncate max-lg:tracking-normal">{stat.label}</span>
-            <span className="ui-display ui-numeric text-lg leading-tight">{stat.value}</span>
-          </Tag>
-        );
-      })}
-    </Panel>
+    <>
+      <Panel className="ui-hud-strip !gap-0 divide-x divide-line/60 max-lg:w-full">
+        <RollModeIcons />
+        {stats.map((stat) => {
+          const cls = cx(
+            'flex min-w-[3.6rem] flex-col items-center px-3 max-lg:min-w-0 max-lg:flex-1 max-lg:px-1',
+            stat.onClick && 'transition-colors hover:text-frame-bright',
+            stat.accent && 'text-accent',
+          );
+          const inner = (
+            <>
+              <span className="text-[10px] uppercase tracking-[0.14em] text-ink-faint max-lg:max-w-full max-lg:truncate max-lg:tracking-normal">{stat.label}</span>
+              <span className="ui-display ui-numeric text-lg leading-tight">{stat.value}</span>
+            </>
+          );
+          return stat.onClick ? (
+            <button key={stat.label} ref={stat.ref} type="button" onClick={stat.onClick} title={stat.hint} className={cls}>
+              {inner}
+            </button>
+          ) : (
+            <div key={stat.label} title={stat.hint} className={cls}>
+              {inner}
+            </div>
+          );
+        })}
+      </Panel>
+      <Flyout anchor={speedRef} open={speedOpen} onClose={() => setSpeedOpen(false)}>
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="ui-display text-base text-ink">Скорость</span>
+            <span className="ui-numeric text-sm font-semibold text-frame-bright">
+              {remainingFeet !== null
+                ? `осталось ${remainingFeet} фт`
+                : `${dashed ? baseSpeed * 2 : baseSpeed} фт`}
+            </span>
+          </div>
+          <p className="text-xs text-ink-muted">{speedHint(character)}</p>
+          {dashed ? (
+            <div className="rounded border border-accent/50 bg-accent/15 px-2.5 py-1.5 text-center text-xs font-medium text-ink">
+              Рывок активен (×2 к скорости в этом ходу)
+            </div>
+          ) : canDash && onDash ? (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                onDash();
+                setSpeedOpen(false);
+              }}
+            >
+              Совершить рывок (×2 · {baseSpeed * 2} фт)
+            </Button>
+          ) : (
+            <p className="text-[11px] text-ink-faint">Рывок доступен в ваш ход в бою.</p>
+          )}
+        </div>
+      </Flyout>
+    </>
   );
 };
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { toast } from 'react-hot-toast';
 import { ATTRIBUTES_LIST, SKILLS_LIST } from '@itd/game-logic';
 import {
   MAP_LIMITS,
@@ -189,7 +190,20 @@ const TriggerEditor: React.FC<{
 
   const submit = async () => {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      toast.error('Введите название триггера');
+      return;
+    }
+    for (const a of actions) {
+      if (a.kind === 'title' && !a.title.trim()) {
+        toast.error('Заполните заголовок титра или удалите пустое действие');
+        return;
+      }
+      if (a.kind === 'text' && !a.body.trim()) {
+        toast.error('Заполните текст сообщения или удалите пустое действие');
+        return;
+      }
+    }
     setSaving(true);
     try {
       await onSave({
@@ -199,9 +213,7 @@ const TriggerEditor: React.FC<{
         width: Math.max(1, width),
         height: Math.max(1, height),
         repeat,
-        actions: actions.filter((a) =>
-          a.kind === 'text' ? a.body.trim().length > 0 : a.kind === 'title' ? a.title.trim().length > 0 : true,
-        ),
+        actions,
       });
     } finally {
       setSaving(false);
@@ -223,10 +235,26 @@ const TriggerEditor: React.FC<{
 
       <div className="grid grid-cols-4 gap-1.5">
         <Field label="X">
-          {(props) => <Input {...props} type="number" min={0} value={x} onChange={(e) => setX(Math.max(0, Number(e.target.value) || 0))} />}
+          {(props) => (
+            <Input
+              {...props}
+              type="number"
+              min={1}
+              value={x + 1}
+              onChange={(e) => setX(Math.max(0, (Number(e.target.value) || 1) - 1))}
+            />
+          )}
         </Field>
         <Field label="Y">
-          {(props) => <Input {...props} type="number" min={0} value={y} onChange={(e) => setY(Math.max(0, Number(e.target.value) || 0))} />}
+          {(props) => (
+            <Input
+              {...props}
+              type="number"
+              min={1}
+              value={y + 1}
+              onChange={(e) => setY(Math.max(0, (Number(e.target.value) || 1) - 1))}
+            />
+          )}
         </Field>
         <Field label="Шир.">
           {(props) => <Input {...props} type="number" min={1} value={width} onChange={(e) => setWidth(Math.max(1, Number(e.target.value) || 1))} />}

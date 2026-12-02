@@ -15,12 +15,16 @@ class FakeSocket {
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  autoPong = true;
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
   }
   send(data: string) {
     this.sent.push(data);
+    if (this.autoPong && JSON.parse(data).type === 'ping') {
+      this.onmessage?.({ data: JSON.stringify({ type: 'pong' }) });
+    }
   }
   close() {
     if (this.readyState === FakeSocket.CLOSED) return;
@@ -105,5 +109,20 @@ describe('realtime client', () => {
     await flush();
     expect(socket.live).toBe(false);
     expect(socket.sent).toEqual([]);
+  });
+
+  it('closes a hung socket and reconnects when pong times out', async () => {
+    vi.useFakeTimers();
+    const client = new RealtimeClient(async () => 'token', handlers());
+    client.start();
+    const first = FakeSocket.all[0]!;
+    first.autoPong = false;
+    first.open();
+    await vi.advanceTimersByTimeAsync(0);
+
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(first.live).toBe(false);
+    expect(FakeSocket.all.length).toBeGreaterThanOrEqual(2);
+    client.stop();
   });
 });

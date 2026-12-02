@@ -18,7 +18,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: rgb(var(--c-bg-deep));
+  background: transparent;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -31,10 +31,111 @@
   top: 0;
   transform-origin: 0 0;
   will-change: transform;
+  box-shadow:
+    0 0 0 1px rgb(var(--c-frame) / 0.45),
+    0 24px 60px -16px rgb(0 0 0 / 0.72);
 }
-.ui-board__picture { position: absolute; inset: 0; }
+
+/* Minimal, setting-native frame riding flush on the map edge, using each setting's own <Corners />. */
+.ui-board__frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+.ui-board__frame .ui-corner {
+  width: 34px;
+  height: 34px;
+}
+
+/* Elden Ring: smoke-dark edge, razor-thin muted gilt hairline & fading top light, Erdtree corners. */
+[data-setting='elden-ring'] .ui-board__world {
+  box-shadow:
+    0 0 0 1px rgb(var(--c-frame) / 0.45),
+    0 28px 64px -18px rgb(0 0 0 / 0.9);
+}
+[data-setting='elden-ring'] .ui-board__frame::before {
+  content: '';
+  position: absolute;
+  inset: -1px 4% auto;
+  height: 1px;
+  background: var(--hairline);
+}
+[data-setting='elden-ring'] .ui-board__frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 40px rgb(12 8 4 / 0.35);
+}
+[data-setting='elden-ring'] .ui-board__frame .ui-corner {
+  width: 38px;
+  height: 38px;
+  color: rgb(var(--c-frame) / 0.78);
+}
+
+/* Fable: no heavy metal — soft rounded edge, whisper-thin gilt hairline at the top & delicate sparkles. */
+[data-setting='fable'] .ui-board__world {
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 1px rgb(var(--c-frame) / 0.28),
+    0 24px 56px -18px rgb(0 0 0 / 0.76);
+}
+[data-setting='fable'] .ui-board__world .ui-board__picture {
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+[data-setting='fable'] .ui-board__frame {
+  border-radius: var(--radius);
+}
+[data-setting='fable'] .ui-board__frame::before {
+  content: '';
+  position: absolute;
+  inset: -1px 6% auto;
+  height: 1px;
+  background: var(--hairline);
+}
+[data-setting='fable'] .ui-board__frame .ui-corner {
+  width: 34px;
+  height: 34px;
+  color: rgb(var(--c-frame-bright) / 0.75);
+}
+
+/* Sci-Fi: matte graphite hairline, no glow or ornament — just the signature thin signal-blue top tab. */
+[data-setting='sci-fi'] .ui-board__world {
+  box-shadow:
+    0 0 0 1px rgb(var(--c-frame) / 0.55),
+    0 22px 48px -18px rgb(0 0 0 / 0.88);
+}
+[data-setting='sci-fi'] .ui-board__frame::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 24px;
+  width: 44px;
+  height: 3px;
+  background: rgb(var(--c-accent));
+}
+
+/* Lovecraft: thin mahogany trim inlaid with fine brass hairlines & folio brass corner caps. */
+[data-setting='lovecraft'] .ui-board__world {
+  border-radius: var(--radius);
+  box-shadow:
+    0 0 0 1px rgb(var(--c-frame) / 0.45),
+    0 0 0 4px rgb(var(--c-wood)),
+    0 0 0 5px rgb(var(--c-frame) / 0.75),
+    0 26px 60px -16px rgb(0 0 0 / 0.9);
+}
+[data-setting='lovecraft'] .ui-board__frame {
+  inset: -4px;
+}
+[data-setting='lovecraft'] .ui-board__frame .ui-corner {
+  width: 28px;
+  height: 28px;
+  color: rgb(var(--c-frame-bright) / 0.9);
+}
+.ui-board__picture { position: absolute; inset: 0; z-index: 0; }
 .ui-board__picture img { pointer-events: none; }
-.ui-board__grid { position: absolute; pointer-events: none; }
+.ui-board__grid { position: absolute; pointer-events: none; z-index: 1; }
 
 .ui-board__path,
 .ui-board__ruler {
@@ -42,6 +143,7 @@
   inset: 0;
   overflow: visible;
   pointer-events: none;
+  z-index: 6;
 }
 .ui-board__path polyline {
   fill: none;
@@ -59,6 +161,7 @@
 .ui-board__target {
   position: absolute;
   pointer-events: none;
+  z-index: 6;
   outline: 3px dashed rgb(var(--c-danger) / 0.9);
   outline-offset: -3px;
   background: rgb(var(--c-danger) / 0.14);
@@ -112,9 +215,46 @@
   position: absolute;
   right: 0.75rem;
   bottom: 0.6rem;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
   font-size: 0.75rem;
-  color: rgb(var(--c-ink-faint));
+  color: rgb(var(--c-ink-muted));
+  background: rgb(var(--c-bg-deep) / 0.82);
+  border: 1px solid rgb(var(--c-line) / 0.7);
+  border-radius: var(--radius);
+  backdrop-filter: blur(4px);
+}
+.ui-board__zoom button {
+  padding: 1px 6px;
+  border-radius: calc(var(--radius) - 2px);
+  color: rgb(var(--c-ink-muted));
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.ui-board__zoom button:hover {
+  background: rgb(var(--c-surface-2) / 0.9);
+  color: rgb(var(--c-ink));
+}
+.ui-ping-arrow {
+  position: absolute;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--c-ink));
+  background: rgb(var(--c-bg-deep) / 0.9);
+  border: 1px solid rgb(var(--c-accent) / 0.85);
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.65);
+  transform: translate(-50%, -50%);
   pointer-events: none;
+  white-space: nowrap;
 }
 .ui-board__hud {
   position: absolute;
@@ -360,6 +500,7 @@
 /* ---------------------------------------------------------------- Marks and pings */
 .ui-mark {
   position: absolute;
+  z-index: 5;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -556,7 +697,7 @@
 .ui-loctitle {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: 65;
   display: grid;
   place-items: center;
   pointer-events: none;
@@ -1090,7 +1231,7 @@
   inset: 0;
   pointer-events: none;
   overflow: visible;
-  z-index: 2;
+  z-index: 4;
 }
 .ui-vector-mark {
   pointer-events: visiblePainted;
@@ -1129,7 +1270,7 @@
   inset: 0;
   pointer-events: none;
   overflow: visible;
-  z-index: 2;
+  z-index: 4;
 }
 .ui-board__range circle {
   fill: rgb(var(--c-frame-bright) / 0.08);

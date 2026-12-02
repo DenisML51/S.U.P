@@ -113,9 +113,9 @@ export function GridSettingsForm<G extends GridSettings>({
         <input
           type="range"
           min={MAP_LIMITS.minCell}
-          max={Math.min(256, maxCell)}
+          max={maxCell}
           step={1}
-          value={Math.min(grid.cell, 256)}
+          value={Math.min(grid.cell, maxCell)}
           onChange={(e) => set({ cell: Number(e.target.value) })}
           className="ui-range w-full"
           aria-label="Размер клетки в пикселях"

@@ -70,7 +70,7 @@ export function isBlockedByWalls(
   return false;
 }
 
-/** True when any consecutive step of a cell path crosses a wall or closed door. */
+/** True when any consecutive step of a cell path crosses a wall or closed door (checks full footprint for size > 1). */
 export function pathBlockedByWalls(
   path: readonly Cell[],
   size: number,
@@ -79,15 +79,28 @@ export function pathBlockedByWalls(
 ): boolean {
   const solid = blockingWalls(walls);
   if (solid.length === 0 || path.length < 2) return false;
-  const half = (size * grid.cell) / 2;
+  const s = Math.max(1, Math.floor(size));
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!;
     const b = path[i]!;
-    const ax = grid.offsetX + a.x * grid.cell + half;
-    const ay = grid.offsetY + a.y * grid.cell + half;
-    const bx = grid.offsetX + b.x * grid.cell + half;
-    const by = grid.offsetY + b.y * grid.cell + half;
-    if (isBlockedByWalls(ax, ay, bx, by, solid)) return true;
+    for (let dy = 0; dy < s; dy++) {
+      for (let dx = 0; dx < s; dx++) {
+        const ax = grid.offsetX + (a.x + dx + 0.5) * grid.cell;
+        const ay = grid.offsetY + (a.y + dy + 0.5) * grid.cell;
+        const bx = grid.offsetX + (b.x + dx + 0.5) * grid.cell;
+        const by = grid.offsetY + (b.y + dy + 0.5) * grid.cell;
+        if (isBlockedByWalls(ax, ay, bx, by, solid)) return true;
+        // For multi-cell tokens, ensure the destination footprint itself does not straddle a wall.
+        if (dx + 1 < s) {
+          const nx = grid.offsetX + (b.x + dx + 1.5) * grid.cell;
+          if (isBlockedByWalls(bx, by, nx, by, solid)) return true;
+        }
+        if (dy + 1 < s) {
+          const ny = grid.offsetY + (b.y + dy + 1.5) * grid.cell;
+          if (isBlockedByWalls(bx, by, bx, ny, solid)) return true;
+        }
+      }
+    }
   }
   return false;
 }

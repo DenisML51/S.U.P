@@ -27,6 +27,7 @@ import { ConfirmDialog } from '../../ui/Dialog';
 import { GameIcon } from '../../ui/GameIcon';
 import { IconPrev, IconSettings } from '../../ui/icons';
 import { Button, Field, IconButton, Input, SectionTitle, Tabs, cx } from '../../ui/primitives';
+import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
 import { ChatPanel } from '../party/ChatPanel';
 import { DiceLog } from '../party/DiceLog';
@@ -47,7 +48,7 @@ import { MapShelf } from './MapShelf';
 import { MapTriggersPanel } from './MapTriggersPanel';
 import { TokenInspector } from './TokenInspector';
 import { toBoardMark } from './markView';
-import { shelfSummary, toBoardToken, type RosterDragPayload } from './tokenView';
+import { shelfSummary, toBoardTokens, type RosterDragPayload } from './tokenView';
 
 /** Edits of the grid are sent once the hand rests, not on every keystroke. */
 const SAVE_DELAY = 450;
@@ -123,6 +124,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const unreadChat = useChatStore((s) => s.unread[party.id] ?? 0);
   const failed = useMapStore((s) => s.failed[party.id]);
   const undoDepth = useMapStore((s) => s.undoDepth[party.id] ?? 0);
+  const redoDepth = useMapStore((s) => s.redoDepth[party.id] ?? 0);
   const userId = useSessionStore((s) => s.user?.id);
   const store = useMapStore.getState();
 
@@ -135,15 +137,18 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [selectBox, setSelectBox] = useState(false);
   const [dropMapId, setDropMapId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
+  const [focusPoint, setFocusPoint] = useState<{ x: number; y: number; nonce: number } | null>(null);
   const [title, setTitle] = useState<{ map: PartyMapDto; nonce: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [npcDialog, setNpcDialog] = useState<{ disposition: NpcDisposition } | null>(null);
   const [activeMarkToolId, setActiveMarkToolId] = useState<string | null>(null);
   const [markDraft, setMarkDraft] = useState<MarkToolDraft>(DEFAULT_MARK_DRAFT);
   const [selectedMarkId, setSelectedMarkId] = useState<string | null>(null);
+  const [liveShape, setLiveShape] = useState<{ shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number } | null>(null);
   const [selectedTriggerId, setSelectedTriggerId] = useState<string | null>(null);
   const [triggerDraw, setTriggerDraw] = useState(false);
   const [fogTool, setFogTool] = useState<BoardFogTool | null>(null);
+  const [highlightedWallId, setHighlightedWallId] = useState<string | null>(null);
   const [wallSnap, setWallSnap] = useState(true);
   const [brushSize, setBrushSize] = useState(1);
   const [lightDraft, setLightDraft] = useState<LightDraft>({ brightFeet: 20, dimFeet: 20, color: '#f5d08a' });
@@ -151,39 +156,78 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [massDamageNpcs, setMassDamageNpcs] = useState<string[] | null>(null);
   const [followTurn, setFollowTurn] = useState(false);
   const newFile = useRef<HTMLInputElement>(null);
+  const shiftHeldRef = useRef(false);
 
   const open = maps?.find((m) => m.id === openId) ?? maps?.[0] ?? null;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const combatRef = useRef(party.combat);
+  combatRef.current = party.combat;
 
-  // Optional camera follow on active combat turn.
+  // Track Shift for multi-placement of prop presets.
+  useEffect(() => {
+    const onDown = (e: KeyboardEvent) => { if (e.key === 'Shift') shiftHeldRef.current = true; };
+    const onUp = (e: KeyboardEvent) => { if (e.key === 'Shift') shiftHeldRef.current = false; };
+    const onBlur = () => { shiftHeldRef.current = false; };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  // Automatically switch left sidebar to "Бой" when a new combat starts.
+  const prevInCombat = useRef(Boolean(party.combat));
+  useEffect(() => {
+    const nowInCombat = Boolean(party.combat);
+    if (nowInCombat && !prevInCombat.current) setLeftTab('combat');
+    prevInCombat.current = nowInCombat;
+  }, [party.combat]);
+
+  // Optional camera follow on active combat turn (react only to turn change).
   const activeCombatantId = party.combat?.phase === 'active' ? party.combat.currentCombatantId : null;
   useEffect(() => {
-    if (!followTurn || !activeCombatantId || !party.combat || !open) return;
-    const combatant = party.combat.combatants.find((c) => c.id === activeCombatantId);
+    const combat = combatRef.current;
+    const currentOpen = openRef.current;
+    if (!followTurn || !activeCombatantId || !combat || !currentOpen) return;
+    const combatant = combat.combatants.find((c) => c.id === activeCombatantId);
     if (!combatant) return;
-    const tok = open.tokens.find((t) =>
+    const tok = currentOpen.tokens.find((t) =>
       combatant.kind === 'hero' ? t.kind === 'hero' && t.heroId === combatant.refId : t.kind === 'npc' && t.npcId === combatant.refId,
     );
     if (tok) setFocus({ tokenId: tok.id, nonce: Date.now() });
-  }, [followTurn, activeCombatantId, party.combat, open]);
+  }, [followTurn, activeCombatantId]);
 
-  // Clear selection when switching maps.
+  // Clear tools, alignment, picking, selection when switching maps.
   useEffect(() => {
     setSelectedIds([]);
     setSelectedMarkId(null);
     setSelectedTriggerId(null);
     setTriggerDraw(false);
     setFogTool(null);
+    setActiveMarkToolId(null);
     setPendingPlacement(null);
+    setSelectBox(false);
+    setLiveShape(null);
+    useGridDraft.getState().setAligning(null);
+    useGridDraft.getState().setPicking(null);
   }, [open?.id]);
 
-  // Master Ctrl+Z undo (~50 steps).
+  // Master Ctrl+Z undo & Ctrl+Shift+Z / Ctrl+Y redo (~50 steps).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && target.closest('input, textarea, select, [contenteditable]')) return;
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyZ') {
+      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ') {
         event.preventDefault();
-        void store.undo(party.id);
+        if (event.shiftKey) void store.redo(party.id);
+        else void store.undo(party.id);
+      } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyY') {
+        event.preventDefault();
+        void store.redo(party.id);
       }
       if (event.key === 'Escape' && activeMarkToolId) setActiveMarkToolId(null);
     };
@@ -262,15 +306,25 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
       }
 
       if (toTransfer.length > 0) {
-        await store.transferTokens(party.id, toTransfer, targetMapId);
+        const transferred = await store.transferTokens(party.id, toTransfer, targetMapId);
+        // When dropped onto a specific cell (or gathering the whole party), place them cleanly around anchor without stacking.
+        if (cell && transferred) {
+          for (let i = 0; i < transferred.length; i++) {
+            const x = Math.max(0, Math.min(columns - 1, anchor.x + (i % 3)));
+            const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(i / 3)));
+            await store.moveToken(party.id, targetMapId, transferred[i]!.id, { x, y }, [{ x, y }]);
+          }
+        }
       }
+      const baseOffset = cell ? toTransfer.length : 0;
       for (let i = 0; i < toMoveHere.length; i++) {
-        const x = Math.max(0, Math.min(columns - 1, anchor.x + (i % 3)));
-        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(i / 3)));
+        const offset = baseOffset + i;
+        const x = Math.max(0, Math.min(columns - 1, anchor.x + (offset % 3)));
+        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(offset / 3)));
         await store.moveToken(party.id, targetMapId, toMoveHere[i]!, { x, y }, [{ x, y }]);
       }
       for (let i = 0; i < toPlace.length; i++) {
-        const offset = toMoveHere.length + i;
+        const offset = baseOffset + toMoveHere.length + i;
         const x = Math.max(0, Math.min(columns - 1, anchor.x + (offset % 3)));
         const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(offset / 3)));
         await store.placeToken(party.id, targetMapId, { kind: 'hero', heroId: toPlace[i]!, x, y });
@@ -375,10 +429,25 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     [open, selectedMarkId],
   );
 
-  // Tokens caught inside the selected shape template (for AoE highlighting & MassDamageDialog).
+  // Tokens caught inside the live-drawn or selected shape template (for AoE highlighting & MassDamageDialog).
   const hitTokenIds = useMemo(() => {
-    if (!open || !selectedMark || selectedMark.kind !== 'shape' || !('shape' in selectedMark.data)) return [];
+    if (!open) return [];
     const creatures = open.tokens.filter((t) => t.kind !== 'prop');
+    if (liveShape && Math.hypot(liveShape.dx, liveShape.dy) >= 8) {
+      return tokensInShape(
+        creatures,
+        {
+          shape: liveShape.shape,
+          x: liveShape.x,
+          y: liveShape.y,
+          dx: liveShape.dx,
+          dy: liveShape.dy,
+          strokeWidth: markDraft.strokeWidth,
+        },
+        open.grid,
+      );
+    }
+    if (!selectedMark || selectedMark.kind !== 'shape' || !('shape' in selectedMark.data)) return [];
     return tokensInShape(
       creatures,
       {
@@ -391,7 +460,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
       },
       open.grid,
     );
-  }, [open, selectedMark]);
+  }, [open, liveShape, markDraft.strokeWidth, selectedMark]);
 
   const hitCombatNpcIds = useMemo(() => {
     if (!open || !party.combat || hitTokenIds.length === 0) return [];
@@ -455,6 +524,11 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         {undoDepth > 0 && (
           <Button size="sm" variant="ghost" onClick={() => void store.undo(party.id)} title="Отменить (Ctrl+Z)">
             Отменить ({undoDepth})
+          </Button>
+        )}
+        {redoDepth > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => void store.redo(party.id)} title="Повторить (Ctrl+Shift+Z)">
+            Повторить ({redoDepth})
           </Button>
         )}
         {open && (
@@ -552,6 +626,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 maps={maps.map((m) => ({
                   id: m.id,
                   name: m.name,
+                  inCombat: party.combat?.mapId === m.id,
                   thumb: m.imageAssetId ? (
                     <img src={assetUrl(m.imageAssetId)} alt="" loading="lazy" />
                   ) : (
@@ -600,14 +675,43 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onSelectionChange={setSelectedIds}
             selectBox={selectBox}
             focus={focus}
+            focusPoint={focusPoint}
             onDragOverMap={setDropMapId}
             onTransfer={(ids, targetId) => void onTransfer(ids, targetId)}
+            onMoveGroup={async (moves) => {
+              if (!open) return;
+              for (const m of moves) {
+                await store.moveToken(party.id, open.id, m.id, m.to, m.path, true);
+              }
+            }}
+            onDeleteSelected={() => {
+              if (!open) return;
+              if (panelTab === 'marks' && selectedMarkId) {
+                void store.removeMark(party.id, selectedMarkId).then((ok) => {
+                  if (ok) setSelectedMarkId(null);
+                });
+                return;
+              }
+              if (panelTab === 'triggers' && selectedTriggerId) {
+                void store.removeTrigger(party.id, selectedTriggerId).then((ok) => {
+                  if (ok) setSelectedTriggerId(null);
+                });
+                return;
+              }
+              if (selectedIds.length > 0) {
+                const ids = [...selectedIds];
+                setSelectedIds([]);
+                for (const id of ids) void store.removeToken(party.id, id);
+              }
+            }}
             onDropItem={onDropItem}
             placement={placementPreview}
             onPlaceAt={(cell) => {
               if (!pendingPlacement) return;
               const payload = pendingPlacement;
-              setPendingPlacement(null);
+              if (!(payload.kind === 'prop' && shiftHeldRef.current)) {
+                setPendingPlacement(null);
+              }
               void placeAt(payload, cell);
             }}
             onCancelPlacement={() => setPendingPlacement(null)}
@@ -618,6 +722,9 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onTriggerClick={(id) => {
               setSelectedTriggerId(id);
               setPanelTab('triggers');
+            }}
+            onMoveTrigger={(triggerId, to) => {
+              void store.updateTrigger(party.id, triggerId, { x: to.x, y: to.y });
             }}
             onTriggerDrawComplete={async (rect) => {
               setTriggerDraw(false);
@@ -634,6 +741,8 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             }}
             onCancelTriggerDraw={() => setTriggerDraw(false)}
             fogTool={fogTool}
+            exploredOverlay={panelTab === 'fog' || Boolean(fogTool) ? (open!.exploredOverlay ?? null) : null}
+            highlightedWallId={highlightedWallId}
             onWallComplete={(wall) => {
               if (!open) return;
               const next = [
@@ -665,6 +774,11 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   color: lightDraft.color,
                 },
               ];
+              void store.update(party.id, open.id, { lights: next });
+            }}
+            onMoveLight={(lightId, to) => {
+              if (!open) return;
+              const next = open.lights.map((l) => (l.id === lightId ? { ...l, x: to.x, y: to.y } : l));
               void store.update(party.id, open.id, { lights: next });
             }}
             onPlaceDarkness={(zone) => {
@@ -745,6 +859,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               });
               if (created) setSelectedMarkId(created.id);
             }}
+            onLiveShapeChange={setLiveShape}
           />
           <aside className="ui-scroll flex w-[21rem] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line/70 bg-surface/90 px-4 py-4">
             <Tabs
@@ -752,9 +867,15 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               value={panelTab}
               onChange={(v) => {
                 setPanelTab(v as 'tokens' | 'marks' | 'triggers' | 'fog' | 'map');
+                setSelectBox(false);
+                setPendingPlacement(null);
                 if (v !== 'marks') setActiveMarkToolId(null);
                 if (v !== 'triggers') setTriggerDraw(false);
                 if (v !== 'fog') setFogTool(null);
+                if (v !== 'map') {
+                  useGridDraft.getState().setAligning(null);
+                  useGridDraft.getState().setPicking(null);
+                }
               }}
               items={[
                 {
@@ -790,6 +911,32 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   <TokenInspector
                     party={party}
                     token={selectedTokens[0]!}
+                    attachedLight={open!.lights.find((l) => l.tokenId === selectedTokens[0]!.id) ?? null}
+                    onSetAttachedLight={(preset) => {
+                      const tok = selectedTokens[0]!;
+                      const rest = open!.lights.filter((l) => l.tokenId !== tok.id);
+                      if (!preset) {
+                        void store.update(party.id, open!.id, { lights: rest });
+                        return;
+                      }
+                      const cx = Math.round(open!.grid.offsetX + (tok.x + tok.size / 2) * open!.grid.cell);
+                      const cy = Math.round(open!.grid.offsetY + (tok.y + tok.size / 2) * open!.grid.cell);
+                      void store.update(party.id, open!.id, {
+                        lights: [
+                          ...rest,
+                          {
+                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                            kind: 'light',
+                            x: cx,
+                            y: cy,
+                            brightFeet: preset.brightFeet,
+                            dimFeet: preset.dimFeet,
+                            color: preset.color,
+                            tokenId: tok.id,
+                          },
+                        ],
+                      });
+                    }}
                     onRemoved={() => setSelectedIds([])}
                   />
                 )}
@@ -797,12 +944,34 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   <section className="flex flex-col gap-2 rounded border border-line/70 bg-inset/50 p-3">
                     <div className="text-xs font-medium text-ink">Выделено фишек: {selectedTokens.length}</div>
                     <p className="text-xs text-ink-faint">
-                      Перетащите любую из выделенных фишек на миниатюру другой карты слева — группа перенесётся с
-                      сохранением построения.
+                      Перетащите любую выделенную фишку по карте или на миниатюру другой карты слева. Клавиша Delete удаляет выделенные.
                     </p>
-                    <Button size="sm" variant="ghost" className="self-start" onClick={() => setSelectedIds([])}>
-                      Снять выделение
-                    </Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          const anyVisible = selectedTokens.some((t) => !t.hidden);
+                          for (const t of selectedTokens) void store.updateToken(party.id, t.id, { hidden: anyVisible });
+                        }}
+                      >
+                        {selectedTokens.some((t) => !t.hidden) ? 'Скрыть все' : 'Показать все'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          const ids = selectedTokens.map((t) => t.id);
+                          setSelectedIds([]);
+                          for (const id of ids) void store.removeToken(party.id, id);
+                        }}
+                      >
+                        Убрать с карты
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setSelectedIds([])}>
+                        Снять выделение
+                      </Button>
+                    </div>
                   </section>
                 )}
                 <MapRosterPanel
@@ -811,6 +980,16 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   openMap={open!}
                   pickedHeroes={pickedHeroes}
                   onPickedHeroesChange={setPickedHeroes}
+                  onGatherParty={() => {
+                    if (!open || party.heroes.length === 0) return;
+                    const { columns, rows } = mapCells(open, open.grid);
+                    const anchor = open.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
+                    void moveHeroesToMap(
+                      party.heroes.map((h) => h.id),
+                      open.id,
+                      anchor,
+                    ).then(() => toast.success(`Весь отряд собран на «${open.name}»`));
+                  }}
                   onPlace={(payload) => {
                     setActiveMarkToolId(null);
                     setSelectBox(false);
@@ -846,6 +1025,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 }}
                 onDraftChange={(patch) => setMarkDraft((d) => ({ ...d, ...patch }))}
                 onSelectMark={setSelectedMarkId}
+                onFocusMark={(mark) => setFocusPoint({ x: mark.x, y: mark.y, nonce: Date.now() })}
               />
             ) : panelTab === 'triggers' ? (
               <MapTriggersPanel
@@ -865,6 +1045,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             ) : panelTab === 'fog' ? (
               <MapFogPanel
                 openMap={open!}
+                setting={party.setting}
                 activeTool={fogTool}
                 snap={wallSnap}
                 brushSize={brushSize}
@@ -884,8 +1065,12 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   const next = open!.walls.map((w) => (w.id === wallId ? { ...w, open: !w.open } : w));
                   void store.update(party.id, open!.id, { walls: next });
                 }}
+                onHoverWall={setHighlightedWallId}
                 onRemoveWall={(wallId) =>
                   void store.update(party.id, open!.id, { walls: open!.walls.filter((w) => w.id !== wallId) })
+                }
+                onRemoveLight={(lightId) =>
+                  void store.update(party.id, open!.id, { lights: open!.lights.filter((l) => l.id !== lightId) })
                 }
                 onClearWalls={() => void store.update(party.id, open!.id, { walls: [] })}
                 onClearLights={() => void store.update(party.id, open!.id, { lights: [] })}
@@ -1105,8 +1290,11 @@ const MapCanvas: React.FC<{
   onSelectionChange: (ids: string[]) => void;
   selectBox: boolean;
   focus: { tokenId: string; nonce: number } | null;
+  focusPoint?: { x: number; y: number; nonce: number } | null;
   onDragOverMap: (mapId: string | null) => void;
   onTransfer: (tokenIds: string[], mapId: string) => void;
+  onMoveGroup?: (moves: { id: string; to: MapCell; path: MapCell[] }[]) => void;
+  onDeleteSelected?: () => void;
   onDropItem: (payload: string, cell: MapCell) => void;
   placement: BoardPlacementPreview | null;
   onPlaceAt: (cell: MapCell) => void;
@@ -1116,13 +1304,17 @@ const MapCanvas: React.FC<{
   selectedTriggerId: string | null;
   triggerDraw: boolean;
   onTriggerClick: (id: string) => void;
+  onMoveTrigger?: (triggerId: string, to: MapCell) => void;
   onTriggerDrawComplete: (rect: { x: number; y: number; width: number; height: number }) => void;
   onCancelTriggerDraw: () => void;
   fogTool: BoardFogTool | null;
+  exploredOverlay?: PartyMapDto['exploredOverlay'] | null;
+  highlightedWallId?: string | null;
   onWallComplete: (wall: { x1: number; y1: number; x2: number; y2: number; kind: 'wall' | 'door' }) => void;
   onToggleDoor: (wallId: string) => void;
   onRemoveWall: (wallId: string) => void;
   onPlaceLight: (at: { x: number; y: number }) => void;
+  onMoveLight?: (lightId: string, to: { x: number; y: number }) => void;
   onPlaceDarkness: (zone: { x: number; y: number; radiusFeet: number }) => void;
   onRemoveLight: (lightId: string) => void;
   onBrushFog: (cells: MapCell[], mode: 'reveal' | 'hide') => void;
@@ -1133,6 +1325,7 @@ const MapCanvas: React.FC<{
   onPlaceMarkAt: (at: { x: number; y: number }) => void;
   onDrawComplete: (points: { x: number; y: number }[]) => void;
   onShapeComplete: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }) => void;
+  onLiveShapeChange?: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number } | null) => void;
 }> = ({
   party,
   map,
@@ -1141,8 +1334,11 @@ const MapCanvas: React.FC<{
   onSelectionChange,
   selectBox,
   focus,
+  focusPoint,
   onDragOverMap,
   onTransfer,
+  onMoveGroup,
+  onDeleteSelected,
   onDropItem,
   placement,
   onPlaceAt,
@@ -1152,13 +1348,17 @@ const MapCanvas: React.FC<{
   selectedTriggerId,
   triggerDraw,
   onTriggerClick,
+  onMoveTrigger,
   onTriggerDrawComplete,
   onCancelTriggerDraw,
   fogTool,
+  exploredOverlay,
+  highlightedWallId,
   onWallComplete,
   onToggleDoor,
   onRemoveWall,
   onPlaceLight,
+  onMoveLight,
   onPlaceDarkness,
   onRemoveLight,
   onBrushFog,
@@ -1169,6 +1369,7 @@ const MapCanvas: React.FC<{
   onPlaceMarkAt,
   onDrawComplete,
   onShapeComplete,
+  onLiveShapeChange,
 }) => {
   const draft = useGridDraft((s) => s.drafts[map.id]);
   const picking = useGridDraft((s) => s.picking === map.id);
@@ -1212,16 +1413,15 @@ const MapCanvas: React.FC<{
   useEffect(() => () => window.clearTimeout(alignTimer.current), []);
 
   const tokens = useMemo(
-    () => map.tokens.flatMap((t) => {
-      const view = toBoardToken(t, party, 'master', userId);
-      return view ? [view] : [];
-    }),
+    () => toBoardTokens(map.tokens, party, 'master', userId),
     [map.tokens, party, userId],
   );
 
   return (
-    <div className="relative min-w-0 flex-1" data-picking={picking ? '' : undefined}>
+    <div className="relative min-w-0 flex-1 overflow-hidden" data-picking={picking ? '' : undefined}>
+      <SettingBackdrop setting={party.setting} strength={0.85} frame={false} />
       <MapBoard
+        className="relative z-[1]"
         width={map.width}
         height={map.height}
         grid={grid}
@@ -1252,7 +1452,11 @@ const MapCanvas: React.FC<{
         onSelectionChange={onSelectionChange}
         selectBox={selectBox}
         focus={focus}
+        focusPoint={focusPoint}
+        showHelp
         onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path, true)}
+        onMoveGroup={onMoveGroup}
+        onDeleteSelected={onDeleteSelected}
         onTransfer={onTransfer}
         onDragOverMap={onDragOverMap}
         onDropItem={onDropItem}
@@ -1275,16 +1479,20 @@ const MapCanvas: React.FC<{
         selectedTriggerId={selectedTriggerId}
         triggerDraw={triggerDraw}
         onTriggerClick={onTriggerClick}
+        onMoveTrigger={onMoveTrigger}
         onTriggerDrawComplete={onTriggerDrawComplete}
         onCancelTriggerDraw={onCancelTriggerDraw}
         fog={map.fog}
         walls={map.walls}
         lights={map.lights}
+        exploredOverlay={exploredOverlay}
+        highlightedWallId={highlightedWallId}
         fogTool={fogTool}
         onWallComplete={onWallComplete}
         onToggleDoor={onToggleDoor}
         onRemoveWall={onRemoveWall}
         onPlaceLight={onPlaceLight}
+        onMoveLight={onMoveLight}
         onPlaceDarkness={onPlaceDarkness}
         onRemoveLight={onRemoveLight}
         onBrushFog={onBrushFog}
@@ -1297,6 +1505,7 @@ const MapCanvas: React.FC<{
         onPlaceMarkAt={onPlaceMarkAt}
         onDrawComplete={onDrawComplete}
         onShapeComplete={onShapeComplete}
+        onLiveShapeChange={onLiveShapeChange}
         alignGrid={aligning ? { onChange: onAlignChange, onDone: onAlignDone } : null}
         onCellClick={
           picking
@@ -1521,18 +1730,88 @@ const MapSettings: React.FC<{
         sourceUrl={map.imageAssetId ? assetUrl(map.imageAssetId) : null}
         setting={setting}
         onCancel={() => setCropping(false)}
-        onCropped={async ({ blob, x, y }) => {
+        onCropped={async ({ blob, x, y, width: cropW, height: cropH }) => {
           const pending = toast.loading('Сохраняем обрезанную карту…');
           try {
             const uploaded = await api.assets.upload(blob, 'map');
             const g = draft ?? map.grid;
             const mod = (n: number, m: number) => ((n % m) + m) % m;
+            const clampVal = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
             const nextGrid: MapGrid = {
               ...g,
               offsetX: mod(g.offsetX - x, g.cell),
               offsetY: mod(g.offsetY - y, g.cell),
             };
-            await update(partyId, map.id, { imageAssetId: uploaded.id, grid: nextGrid });
+            const cellShiftX = Math.floor((x - g.offsetX + nextGrid.offsetX) / g.cell);
+            const cellShiftY = Math.floor((y - g.offsetY + nextGrid.offsetY) / g.cell);
+            const nextDims = mapCells({ width: cropW, height: cropH }, nextGrid);
+
+            const nextWalls = map.walls
+              .map((w) => ({
+                ...w,
+                x1: clampVal(Math.round(w.x1 - x), 0, cropW),
+                y1: clampVal(Math.round(w.y1 - y), 0, cropH),
+                x2: clampVal(Math.round(w.x2 - x), 0, cropW),
+                y2: clampVal(Math.round(w.y2 - y), 0, cropH),
+              }))
+              .filter((w) => Math.hypot(w.x2 - w.x1, w.y2 - w.y1) >= 4);
+
+            const nextLights = map.lights.map((l) => ({
+              ...l,
+              x: clampVal(Math.round(l.x - x), 0, cropW),
+              y: clampVal(Math.round(l.y - y), 0, cropH),
+            }));
+
+            const nextEntry = map.entry
+              ? (() => {
+                  const ex = map.entry.x - cellShiftX;
+                  const ey = map.entry.y - cellShiftY;
+                  return ex >= 0 && ey >= 0 && ex < nextDims.columns && ey < nextDims.rows ? { x: ex, y: ey } : null;
+                })()
+              : null;
+
+            await update(partyId, map.id, {
+              imageAssetId: uploaded.id,
+              grid: nextGrid,
+              entry: nextEntry,
+              walls: nextWalls,
+              lights: nextLights,
+            });
+
+            // Shift existing tokens, marks and triggers to match the cropped frame.
+            const mapStore = useMapStore.getState();
+            for (const tok of map.tokens) {
+              const fitSize = Math.max(1, Math.min(tok.size, nextDims.columns, nextDims.rows));
+              const tx = clampVal(tok.x - cellShiftX, 0, Math.max(0, nextDims.columns - fitSize));
+              const ty = clampVal(tok.y - cellShiftY, 0, Math.max(0, nextDims.rows - fitSize));
+              if (tx !== tok.x || ty !== tok.y) {
+                await mapStore.updateToken(partyId, tok.id, { x: tx, y: ty }, false);
+              }
+            }
+            for (const mk of map.marks) {
+              const mx = clampVal(Math.round(mk.x - x), 0, cropW);
+              const my = clampVal(Math.round(mk.y - y), 0, cropH);
+              const nextData =
+                mk.kind === 'drawing' && 'points' in mk.data
+                  ? {
+                      ...mk.data,
+                      points: mk.data.points.map((p) => ({
+                        x: clampVal(Math.round(p.x - x), 0, cropW),
+                        y: clampVal(Math.round(p.y - y), 0, cropH),
+                      })),
+                    }
+                  : undefined;
+              await mapStore.updateMark(partyId, mk.id, { x: mx, y: my, ...(nextData ? { data: nextData } : {}) }, false);
+            }
+            for (const trig of map.triggers) {
+              const tx = clampVal(trig.x - cellShiftX, 0, Math.max(0, nextDims.columns - 1));
+              const ty = clampVal(trig.y - cellShiftY, 0, Math.max(0, nextDims.rows - 1));
+              const tw = Math.max(1, Math.min(trig.width, nextDims.columns - tx));
+              const th = Math.max(1, Math.min(trig.height, nextDims.rows - ty));
+              if (tx !== trig.x || ty !== trig.y || tw !== trig.width || th !== trig.height) {
+                await mapStore.updateTrigger(partyId, trig.id, { x: tx, y: ty, width: tw, height: th }, false);
+              }
+            }
             setCropping(false);
           } catch (error) {
             reportMapError(error);

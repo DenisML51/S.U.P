@@ -47,7 +47,7 @@ import {
   IconSpeed,
 } from '../../ui/icons';
 import { LevelReady } from '../../ui/ornaments';
-import { Panel, cx } from '../../ui/primitives';
+import { Button, Panel, cx } from '../../ui/primitives';
 import { longPress } from '../../ui/longPress';
 import { locale } from '../../i18n';
 import { useEndConcentration, useEndFeature } from '../sheet/Concentration';
@@ -162,15 +162,23 @@ const CompactRollMode: React.FC = () => {
 const PortraitCluster: React.FC<{
   character: Character;
   mapName?: string | null;
+  dashed?: boolean;
+  canDash?: boolean;
+  remainingFeet?: number | null;
+  onDash?: () => void;
   onOpenSheet: () => void;
-}> = ({ character, mapName, onOpenSheet }) => {
+}> = ({ character, mapName, dashed = false, canDash = false, remainingFeet = null, onDash, onOpenSheet }) => {
   const dialogs = useSheetDialogs();
   const endConcentration = useEndConcentration();
   const endFeature = useEndFeature();
   const { bind, view } = useCompactHint();
   const [bagOpen, setBagOpen] = useState(false);
+  const [speedOpen, setSpeedOpen] = useState(false);
   const bagRef = useRef<HTMLDivElement>(null);
-  useDismiss(bagOpen, bagRef, () => setBagOpen(false));
+  useDismiss(bagOpen || speedOpen, bagRef, () => {
+    setBagOpen(false);
+    setSpeedOpen(false);
+  });
 
   const down = character.currentHP <= 0;
   const form = activeFormOf(character);
@@ -433,21 +441,72 @@ const PortraitCluster: React.FC<{
             <span className="ui-display ui-numeric text-sm text-ink">{armorClassOf(character)}</span>
           </button>
 
-          <div
-            role="status"
-            aria-label={`Скорость: ${speedOf(character)}`}
-            className="ui-chud-stat-pill ui-chud-stat-pill--static"
+          <button
+            type="button"
+            onClick={() => {
+              setBagOpen(false);
+              setSpeedOpen((v) => !v);
+            }}
+            aria-label={`Скорость: ${remainingFeet ?? (dashed ? speedOf(character) * 2 : speedOf(character))}`}
+            className={cx('ui-chud-stat-pill', dashed && 'ring-1 ring-accent')}
             {...bind({
               key: 'left:speed',
-              title: `Скорость · ${speedOf(character)}`,
-              lines: [speedHint(character)],
+              title: dashed
+                ? `Рывок · ${remainingFeet ?? speedOf(character) * 2} фт`
+                : `Скорость · ${remainingFeet ?? speedOf(character)} фт`,
+              lines: [speedHint(character), 'Нажмите для рывка'],
             })}
           >
-            <IconSpeed width={15} height={15} className="text-frame-bright" />
-            <span className="ui-display ui-numeric text-sm text-ink">{speedOf(character)}</span>
-          </div>
+            <IconSpeed width={15} height={15} className={dashed ? 'text-accent' : 'text-frame-bright'} />
+            <span className={cx('ui-display ui-numeric text-sm', dashed ? 'text-accent' : 'text-ink')}>
+              {remainingFeet ?? (dashed ? speedOf(character) * 2 : speedOf(character))}
+            </span>
+          </button>
         </div>
       </div>
+
+      {/* Speed & Dash popover above the portrait */}
+      <AnimatePresence>
+        {speedOpen && (
+          <motion.div
+            className="ui-chud-popover ui-chud-popover--left"
+            initial={{ opacity: 0, y: 8, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ duration: 0.16 }}
+          >
+            <Panel className="flex w-64 flex-col gap-2.5 p-3 shadow-2xl">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="ui-display text-sm text-ink">Скорость</span>
+                <span className="ui-numeric text-sm font-semibold text-frame-bright">
+                  {remainingFeet !== null
+                    ? `осталось ${remainingFeet} фт`
+                    : `${dashed ? speedOf(character) * 2 : speedOf(character)} фт`}
+                </span>
+              </div>
+              <p className="text-xs text-ink-muted">{speedHint(character)}</p>
+              {dashed ? (
+                <div className="rounded border border-accent/50 bg-accent/15 px-2.5 py-1.5 text-center text-xs font-medium text-ink">
+                  Рывок активен (×2)
+                </div>
+              ) : canDash && onDash ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => {
+                    onDash();
+                    setSpeedOpen(false);
+                  }}
+                >
+                  Совершить рывок (×2 · {speedOf(character) * 2} фт)
+                </Button>
+              ) : (
+                <p className="text-[11px] text-ink-faint">Рывок доступен в ваш ход в бою.</p>
+              )}
+            </Panel>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Quick drawer popover above the portrait */}
       <AnimatePresence>
@@ -1846,14 +1905,39 @@ export const CompactHud: React.FC<{
   locked: boolean;
   initiative: number | null;
   mapName?: string | null;
+  dashed?: boolean;
+  canDash?: boolean;
+  remainingFeet?: number | null;
+  onDash?: () => void;
   onInitiative?: () => void;
   onOpenSheet: () => void;
   onHoverRange?: (feet: number | null) => void;
-}> = ({ character, inCombat, locked, initiative, mapName, onInitiative, onOpenSheet, onHoverRange }) => (
+}> = ({
+  character,
+  inCombat,
+  locked,
+  initiative,
+  mapName,
+  dashed,
+  canDash,
+  remainingFeet,
+  onDash,
+  onInitiative,
+  onOpenSheet,
+  onHoverRange,
+}) => (
   <>
     <RightResourceRail character={character} />
     <div className="ui-chud-dock pointer-events-none">
-      <PortraitCluster character={character} mapName={mapName} onOpenSheet={onOpenSheet} />
+      <PortraitCluster
+        character={character}
+        mapName={mapName}
+        dashed={dashed}
+        canDash={canDash}
+        remainingFeet={remainingFeet}
+        onDash={onDash}
+        onOpenSheet={onOpenSheet}
+      />
       <VitalsCluster character={character} />
       <ActionCrossCluster
         character={character}

@@ -135,7 +135,7 @@ export class CombatService {
       const combatants = await combatantsOf(tx, partyId);
       const first = nextTurn(combatants, null, downOf(combatants));
       if (!first) throw validationError('В бою никого нет');
-      await tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.partyId, partyId));
+      await tx.update(partyCombatants).set({ moved: 0, dashed: false }).where(eq(partyCombatants.partyId, partyId));
       await tx
         .update(partyCombats)
         .set({ phase: 'active', round: 1, currentCombatantId: first.next.id })
@@ -159,7 +159,7 @@ export class CombatService {
 
       const turn = nextTurn(combatants, from, downOf(combatants));
       if (turn?.next.id) {
-        await context.tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.id, turn.next.id));
+        await context.tx.update(partyCombatants).set({ moved: 0, dashed: false }).where(eq(partyCombatants.id, turn.next.id));
       }
       await context.tx
         .update(partyCombats)
@@ -182,11 +182,29 @@ export class CombatService {
       const turn = previousTurn(combatants, from, downOf(combatants));
       if (!turn) return;
       if (turn.wrapped && combat.round <= 1) throw conflictError('Это первый ход боя');
-      await tx.update(partyCombatants).set({ moved: 0 }).where(eq(partyCombatants.id, turn.previous.id));
+      await tx.update(partyCombatants).set({ moved: 0, dashed: false }).where(eq(partyCombatants.id, turn.previous.id));
       await tx
         .update(partyCombats)
         .set({ currentCombatantId: turn.previous.id, round: combat.round - (turn.wrapped ? 1 : 0) })
         .where(eq(partyCombats.partyId, partyId));
+    });
+  }
+
+  /** Uses the Dash action for the active combatant, doubling their movement budget for this turn. */
+  dash(userId: string, partyId: string): Promise<void> {
+    return this.access.change(userId, partyId, 'member', async (context) => {
+      const combat = await this.requireCombat(context.tx, partyId);
+      if (combat.phase !== 'active' || !combat.currentCombatantId) {
+        throw conflictError('Рывок доступен только в активном ходу боя');
+      }
+      const combatants = await combatantsOf(context.tx, partyId);
+      const current = combatants.find((entry) => entry.id === combat.currentCombatantId);
+      if (!current || !this.controls(context, current.ownerId)) throw masterOnly();
+      if (current.dashed) return;
+      await context.tx
+        .update(partyCombatants)
+        .set({ dashed: true })
+        .where(eq(partyCombatants.id, current.id));
     });
   }
 
@@ -221,6 +239,9 @@ export class CombatService {
     );
     if (!gone.has(combat.currentCombatantId)) return;
     const turn = nextTurn(combatants, combat.currentCombatantId, new Set([...gone, ...downOf(combatants)]));
+    if (turn?.next.id) {
+      await tx.update(partyCombatants).set({ moved: 0, dashed: false }).where(eq(partyCombatants.id, turn.next.id));
+    }
     await tx
       .update(partyCombats)
       .set({ currentCombatantId: turn?.next.id ?? null, round: combat.round + (turn?.wrapped ? 1 : 0) })
