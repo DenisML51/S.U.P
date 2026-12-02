@@ -1143,3 +1143,14 @@
     0 0 0 2.5px rgb(var(--c-danger)),
     0 0 16px rgb(var(--c-danger) / 0.75);
 }
+
+.ui-board[data-placing] {
+  cursor: crosshair;
+}
+
+.ui-map-token--ghost,
+.ui-mark--ghost {
+  pointer-events: none;
+  opacity: 0.72;
+  transition: none !important;
+}

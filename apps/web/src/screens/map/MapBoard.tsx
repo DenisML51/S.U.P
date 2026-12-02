@@ -55,9 +55,21 @@ export interface BoardMark {
 export interface BoardMarkTool {
   kind: 'icon' | 'label' | 'drawing' | 'shape';
   shape?: 'circle' | 'cone' | 'line' | 'square';
+  icon?: GameIconId;
+  label?: string;
+  size?: number;
   color: string;
   strokeWidth: number;
   opacity: number;
+}
+
+/** Ghost token preview attached to the master's cursor before left-clicking to place it. */
+export interface BoardPlacementPreview {
+  name: string;
+  side: 'hero' | 'ally' | 'enemy' | 'prop';
+  size: number;
+  image?: string;
+  icon?: GameIconId;
 }
 
 export interface BoardPing {
@@ -146,10 +158,15 @@ export const MapBoard: React.FC<{
   selectBox?: boolean;
   /** External drag-and-drop from the master's roster panel onto a grid cell. */
   onDropItem?: (payload: string, cell: Cell) => void;
+  /** Cursor-attached ghost token waiting for a left click on the board to place. */
+  placement?: BoardPlacementPreview | null;
+  onPlaceAt?: (cell: Cell) => void;
+  onCancelPlacement?: () => void;
   /** Interactive 3×3 on-map grid caliper: drag to shift offset, drag corner to resize cell. */
   alignGrid?: { onChange: (patch: Partial<GridSettings>) => void; onDone: () => void } | null;
   /** Active mark tool for placing icons/labels or drawing freehand/shapes. */
   markTool?: BoardMarkTool | null;
+  onCancelMarkTool?: () => void;
   selectedMarkId?: string | null;
   onMarkClick?: (mark: BoardMark) => void;
   onRemoveMark?: (markId: string) => void;
@@ -186,8 +203,12 @@ export const MapBoard: React.FC<{
   onSelectionChange,
   selectBox = false,
   onDropItem,
+  placement = null,
+  onPlaceAt,
+  onCancelPlacement,
   alignGrid = null,
   markTool = null,
+  onCancelMarkTool,
   selectedMarkId = null,
   onMarkClick,
   onRemoveMark,
@@ -210,6 +231,7 @@ export const MapBoard: React.FC<{
   const maxZoom = Math.max(MAX_ZOOM_FLOOR, Math.min(MAX_ZOOM_CEIL, Math.ceil(280 / Math.max(16, grid.cell))));
   const [internalSelected, setInternalSelected] = useState<string[]>([]);
   const [dropCell, setDropCell] = useState<Cell | null>(null);
+  const [hoverWorld, setHoverWorld] = useState<{ x: number; y: number } | null>(null);
   const [caliperCell, setCaliperCell] = useState<Cell>({ x: 0, y: 0 });
   const selectedList = selectedIds ?? internalSelected;
   const setSelectedList = useCallback(
@@ -222,6 +244,31 @@ export const MapBoard: React.FC<{
   const primarySelected = selectedList.length === 1 ? selectedList[0]! : null;
   const columns = Math.max(1, Math.floor((width - grid.offsetX) / grid.cell));
   const rows = Math.max(1, Math.floor((height - grid.offsetY) / grid.cell));
+
+  // Keep the map within comfortable bounds: zoom cannot go below 70% of fit, and panning has at
+  // most 35% of viewport margin on each side (+70% total across both sides) so the map never gets
+  // lost in empty space.
+  const clampCamera = useCallback(
+    (cam: Camera, rect: { width: number; height: number }): Camera => {
+      const fitZoom = Math.min(rect.width / width, rect.height / height);
+      const minZoom = Math.max(MIN_ZOOM * 0.5, Math.min(maxZoom, fitZoom * 0.7));
+      const zoom = Math.max(minZoom, Math.min(maxZoom, cam.zoom));
+      const mapW = width * zoom;
+      const mapH = height * zoom;
+      const marginX = rect.width * 0.35;
+      const marginY = rect.height * 0.35;
+      const minX = Math.min(rect.width - mapW - marginX, marginX);
+      const maxX = Math.max(rect.width - mapW - marginX, marginX);
+      const minY = Math.min(rect.height - mapH - marginY, marginY);
+      const maxY = Math.max(rect.height - mapH - marginY, marginY);
+      return {
+        zoom,
+        x: Math.max(minX, Math.min(maxX, cam.x)),
+        y: Math.max(minY, Math.min(maxY, cam.y)),
+      };
+    },
+    [width, height, maxZoom],
+  );
 
   const toWorld = useCallback(
     (clientX: number, clientY: number) => {
@@ -247,7 +294,7 @@ export const MapBoard: React.FC<{
     const rect = viewport.current?.getBoundingClientRect();
     if (!rect) return;
     const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, Math.max(rect.width / width, rect.height / height)));
-    setCamera({ zoom, x: (rect.width - width * zoom) / 2, y: (rect.height - height * zoom) / 2 });
+    setCamera(clampCamera({ zoom, x: (rect.width - width * zoom) / 2, y: (rect.height - height * zoom) / 2 }, rect));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height]);
 
@@ -255,9 +302,9 @@ export const MapBoard: React.FC<{
     (wx: number, wy: number) => {
       const rect = viewport.current?.getBoundingClientRect();
       if (!rect) return;
-      setCamera((c) => ({ ...c, x: rect.width / 2 - wx * c.zoom, y: rect.height / 2 - wy * c.zoom }));
+      setCamera((c) => clampCamera({ ...c, x: rect.width / 2 - wx * c.zoom, y: rect.height / 2 - wy * c.zoom }, rect));
     },
-    [],
+    [clampCamera],
   );
 
   useEffect(() => {
@@ -281,8 +328,13 @@ export const MapBoard: React.FC<{
       window.clearTimeout(zoomTimer.current);
       zoomTimer.current = window.setTimeout(() => setZooming(false), 140);
       setCamera((c) => {
-        const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, c.zoom * Math.exp(-event.deltaY * 0.0015)));
-        return { zoom, x: sx - ((sx - c.x) / c.zoom) * zoom, y: sy - ((sy - c.y) / c.zoom) * zoom };
+        const fitZoom = Math.min(rect.width / width, rect.height / height);
+        const minZoom = Math.max(MIN_ZOOM * 0.5, Math.min(maxZoom, fitZoom * 0.7));
+        const zoom = Math.min(maxZoom, Math.max(minZoom, c.zoom * Math.exp(-event.deltaY * 0.0015)));
+        return clampCamera(
+          { zoom, x: sx - ((sx - c.x) / c.zoom) * zoom, y: sy - ((sy - c.y) / c.zoom) * zoom },
+          rect,
+        );
       });
     };
     element.addEventListener('wheel', onWheel, { passive: false });
@@ -290,7 +342,7 @@ export const MapBoard: React.FC<{
       element.removeEventListener('wheel', onWheel);
       window.clearTimeout(zoomTimer.current);
     };
-  }, [maxZoom]);
+  }, [clampCamera, height, maxZoom, width]);
 
   const tryStep = useCallback(
     (id: string, dx: number, dy: number) => {
@@ -365,21 +417,40 @@ export const MapBoard: React.FC<{
       const target = event.target as HTMLElement | null;
       if (target && (target.closest('input, textarea, select, [contenteditable]') || event.ctrlKey || event.metaKey || event.altKey)) return;
       const step = WASD[event.code];
-      if (event.code === 'Escape') setSelectedList([]);
+      if (event.code === 'Escape') {
+        setSelectedList([]);
+        if (placement) onCancelPlacement?.();
+        if (markTool) onCancelMarkTool?.();
+      }
       if (!step) return;
       event.preventDefault();
       if (primarySelected) tryStep(primarySelected, step[0], step[1]);
-      else if (Math.abs(step[0]) + Math.abs(step[1]) === 1) setCamera((c) => ({ ...c, x: c.x - step[0] * 80, y: c.y - step[1] * 80 }));
+      else if (Math.abs(step[0]) + Math.abs(step[1]) === 1) {
+        const rect = viewport.current?.getBoundingClientRect();
+        setCamera((c) => {
+          const next = { ...c, x: c.x - step[0] * 80, y: c.y - step[1] * 80 };
+          return rect ? clampCamera(next, rect) : next;
+        });
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [primarySelected, setSelectedList, tryStep]);
+  }, [clampCamera, markTool, onCancelMarkTool, onCancelPlacement, placement, primarySelected, setSelectedList, tryStep]);
 
   const onViewportDown = (event: React.PointerEvent) => {
     if (event.button !== 0 || gesture) return;
     const world = toWorld(event.clientX, event.clientY);
     if (event.altKey) {
       onPing?.(world);
+      return;
+    }
+    if (viewer === 'master' && placement) {
+      const raw = cellAt(world.x, world.y);
+      const cell: Cell = {
+        x: Math.max(0, Math.min(Math.max(0, columns - placement.size), raw.x)),
+        y: Math.max(0, Math.min(Math.max(0, rows - placement.size), raw.y)),
+      };
+      onPlaceAt?.(cell);
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -493,12 +564,22 @@ export const MapBoard: React.FC<{
     });
   };
 
+  const needsHoverPreview =
+    viewer === 'master' && (Boolean(placement) || markTool?.kind === 'icon' || markTool?.kind === 'label');
+
   const onPointerMove = (event: React.PointerEvent) => {
+    if (needsHoverPreview && !gesture) {
+      setHoverWorld(toWorld(event.clientX, event.clientY));
+    }
     if (!gesture) return;
     if (gesture.kind === 'pan') {
       const dx = event.clientX - gesture.startX;
       const dy = event.clientY - gesture.startY;
-      setCamera((c) => ({ ...c, x: gesture.camX + dx, y: gesture.camY + dy }));
+      const rect = viewport.current?.getBoundingClientRect();
+      setCamera((c) => {
+        const next = { ...c, x: gesture.camX + dx, y: gesture.camY + dy };
+        return rect ? clampCamera(next, rect) : next;
+      });
       if (!gesture.moved && Math.hypot(dx, dy) > 4) setGesture({ ...gesture, moved: true });
       return;
     }
@@ -664,6 +745,14 @@ export const MapBoard: React.FC<{
     if (payload && cell) onDropItem(payload, cell);
   };
 
+  const ghostCell =
+    viewer === 'master' && placement && hoverWorld
+      ? {
+          x: Math.max(0, Math.min(Math.max(0, columns - placement.size), cellAt(hoverWorld.x, hoverWorld.y).x)),
+          y: Math.max(0, Math.min(Math.max(0, rows - placement.size), cellAt(hoverWorld.x, hoverWorld.y).y)),
+        }
+      : null;
+
   return (
     <div
       ref={viewport}
@@ -671,14 +760,20 @@ export const MapBoard: React.FC<{
       data-gesture={gesture?.kind}
       data-zooming={zooming ? '' : undefined}
       data-aligning={alignGrid ? '' : undefined}
+      data-placing={needsHoverPreview ? '' : undefined}
       onPointerDown={onViewportDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={() => setHoverWorld(null)}
       onDragOver={onDragOver}
       onDragLeave={() => setDropCell(null)}
       onDrop={onDrop}
-      onContextMenu={(event) => event.preventDefault()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        if (placement) onCancelPlacement?.();
+        else if (markTool) onCancelMarkTool?.();
+      }}
     >
       <div
         className="ui-board__world"
@@ -946,6 +1041,18 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
+        {ghostCell && placement && (
+          <div
+            className="ui-board__target"
+            data-ok=""
+            style={{
+              left: grid.offsetX + ghostCell.x * grid.cell,
+              top: grid.offsetY + ghostCell.y * grid.cell,
+              width: placement.size * grid.cell,
+              height: placement.size * grid.cell,
+            }}
+          />
+        )}
         {marquee && (
           <div
             className="ui-board__marquee"
@@ -987,6 +1094,44 @@ export const MapBoard: React.FC<{
               />
             );
           })}
+        {ghostCell && placement && (
+          <MapToken
+            name={placement.name}
+            side={placement.side}
+            size={placement.size}
+            image={placement.image}
+            icon={placement.icon}
+            cell={grid.cell * camera.zoom}
+            viewer="master"
+            className="ui-map-token--ghost"
+            style={{
+              transform: `translate(${(grid.offsetX + ghostCell.x * grid.cell) * camera.zoom}px, ${(grid.offsetY + ghostCell.y * grid.cell) * camera.zoom}px)`,
+            }}
+          />
+        )}
+        {viewer === 'master' &&
+          markTool &&
+          (markTool.kind === 'icon' || markTool.kind === 'label') &&
+          hoverWorld && (
+            <div
+              className={`ui-mark ui-mark--${markTool.kind} ui-mark--ghost`}
+              style={
+                {
+                  left: Math.max(0, Math.min(width, hoverWorld.x)) * camera.zoom,
+                  top: Math.max(0, Math.min(height, hoverWorld.y)) * camera.zoom,
+                  color: markTool.color,
+                  '--mark-cell': `${grid.cell * (markTool.size ?? 1) * camera.zoom}px`,
+                } as React.CSSProperties
+              }
+              aria-hidden
+            >
+              {markTool.kind === 'icon' ? (
+                <GameIcon name={markTool.icon ?? 'warning'} kind="item" />
+              ) : (
+                markTool.label?.trim() || 'Пометка'
+              )}
+            </div>
+          )}
         {pings.map((ping) => (
           <span
             key={ping.id}

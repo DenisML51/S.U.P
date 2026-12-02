@@ -26,7 +26,7 @@ import { NpcDialog } from '../party/NpcDialog';
 import { StartCombatDialog } from '../party/StartCombatDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
-import { MapBoard, type BoardMarkTool } from './MapBoard';
+import { MapBoard, type BoardMarkTool, type BoardPlacementPreview } from './MapBoard';
 import { MapCropDialog } from './MapCropDialog';
 import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
 import { MapRosterPanel } from './MapRosterPanel';
@@ -114,6 +114,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [pickedHeroes, setPickedHeroes] = useState<string[]>([]);
+  const [pendingPlacement, setPendingPlacement] = useState<RosterDragPayload | null>(null);
   const [selectBox, setSelectBox] = useState(false);
   const [dropMapId, setDropMapId] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
@@ -146,6 +147,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   useEffect(() => {
     setSelectedIds([]);
     setSelectedMarkId(null);
+    setPendingPlacement(null);
   }, [open?.id]);
 
   // Master Ctrl+Z undo (~50 steps).
@@ -373,10 +375,43 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
       .map((t) => t.npcId!);
   }, [open, party.combat, hitTokenIds]);
 
+  const placementPreview = useMemo<BoardPlacementPreview | null>(() => {
+    if (!pendingPlacement || pendingPlacement.kind === 'heroes') return null;
+    if (pendingPlacement.kind === 'hero') {
+      const hero = party.heroes.find((h) => h.id === pendingPlacement.heroId);
+      if (!hero) return null;
+      return {
+        name: hero.name,
+        side: 'hero',
+        size: 1,
+        image: hero.portrait ? assetUrl(hero.portrait) : undefined,
+      };
+    }
+    if (pendingPlacement.kind === 'npc') {
+      const npc = (party.npcs ?? []).find((n) => n.id === pendingPlacement.npcId);
+      if (!npc) return null;
+      return {
+        name: npc.name,
+        side: npc.disposition === 'friendly' ? 'ally' : 'enemy',
+        size: 1,
+        image: npc.portraitAssetId ? assetUrl(npc.portraitAssetId) : undefined,
+      };
+    }
+    return {
+      name: pendingPlacement.label,
+      side: 'prop',
+      size: pendingPlacement.size ?? 1,
+      icon: pendingPlacement.icon,
+    };
+  }, [party.heroes, party.npcs, pendingPlacement]);
+
   const activeMarkTool: BoardMarkTool | null = activeMarkToolId
     ? {
         kind: markDraft.kind,
         shape: markDraft.shape,
+        icon: markDraft.icon,
+        label: markDraft.label,
+        size: markDraft.size,
         color: markDraft.color,
         strokeWidth: markDraft.strokeWidth,
         opacity: markDraft.opacity,
@@ -484,7 +519,16 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onDragOverMap={setDropMapId}
             onTransfer={(ids, targetId) => void onTransfer(ids, targetId)}
             onDropItem={onDropItem}
+            placement={placementPreview}
+            onPlaceAt={(cell) => {
+              if (!pendingPlacement) return;
+              const payload = pendingPlacement;
+              setPendingPlacement(null);
+              void placeAt(payload, cell);
+            }}
+            onCancelPlacement={() => setPendingPlacement(null)}
             markTool={activeMarkTool}
+            onCancelMarkTool={() => setActiveMarkToolId(null)}
             selectedMarkId={selectedMarkId}
             highlightedIds={hitTokenIds}
             onMarkClick={(mark) => {
@@ -580,7 +624,11 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   openMap={open!}
                   pickedHeroes={pickedHeroes}
                   onPickedHeroesChange={setPickedHeroes}
-                  onPlace={(payload) => void placeAt(payload)}
+                  onPlace={(payload) => {
+                    setActiveMarkToolId(null);
+                    setSelectBox(false);
+                    setPendingPlacement(payload);
+                  }}
                   onRemoveToken={(tokenId) => {
                     void store.removeToken(party.id, tokenId);
                     setSelectedIds((prev) => prev.filter((id) => id !== tokenId));
@@ -605,6 +653,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                 onMassDamage={hitCombatNpcIds.length > 0 ? () => setMassDamageNpcs(hitCombatNpcIds) : undefined}
                 onSelectTool={(toolId, next) => {
                   setSelectBox(false);
+                  setPendingPlacement(null);
                   setActiveMarkToolId(toolId);
                   if (next) setMarkDraft((d) => ({ ...d, ...next }));
                 }}
@@ -714,7 +763,11 @@ const MapCanvas: React.FC<{
   onDragOverMap: (mapId: string | null) => void;
   onTransfer: (tokenIds: string[], mapId: string) => void;
   onDropItem: (payload: string, cell: MapCell) => void;
+  placement: BoardPlacementPreview | null;
+  onPlaceAt: (cell: MapCell) => void;
+  onCancelPlacement: () => void;
   markTool: BoardMarkTool | null;
+  onCancelMarkTool: () => void;
   selectedMarkId: string | null;
   highlightedIds: readonly string[];
   onMarkClick: (mark: { id: string }) => void;
@@ -732,7 +785,11 @@ const MapCanvas: React.FC<{
   onDragOverMap,
   onTransfer,
   onDropItem,
+  placement,
+  onPlaceAt,
+  onCancelPlacement,
   markTool,
+  onCancelMarkTool,
   selectedMarkId,
   highlightedIds,
   onMarkClick,
@@ -826,8 +883,12 @@ const MapCanvas: React.FC<{
         onTransfer={onTransfer}
         onDragOverMap={onDragOverMap}
         onDropItem={onDropItem}
+        placement={placement}
+        onPlaceAt={onPlaceAt}
+        onCancelPlacement={onCancelPlacement}
         onPing={(at) => void ping(party.id, map.id, at)}
         markTool={markTool}
+        onCancelMarkTool={onCancelMarkTool}
         selectedMarkId={selectedMarkId}
         highlightedIds={highlightedIds}
         onMarkClick={onMarkClick}
