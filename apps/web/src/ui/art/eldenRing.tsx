@@ -318,10 +318,6 @@ const Backdrop: React.FC<{ frame?: boolean }> = ({ frame = true }) => (
       <Filters />
     </svg>
     <div className="er-haze absolute inset-[-10%]" />
-    <div className="er-shafts absolute inset-0">
-      <i />
-      <i />
-    </div>
     <Roots className="er-roots absolute inset-x-0 bottom-0 w-full" />
     {MOTES.map(({ depth, left, size, duration, delay, side }) => (
       <i

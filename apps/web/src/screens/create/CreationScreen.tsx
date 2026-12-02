@@ -617,7 +617,7 @@ export const CreationScreen: React.FC<{
               {/* Keyed by the step: each step opens at its top, not where the last one was scrolled. */}
               <div
                 key={step.id}
-                className="ui-scroll min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4 max-sm:py-4"
+                className="ui-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-12 pt-5 max-sm:px-4 max-sm:pb-10 max-sm:pt-4"
                 data-creation-panel
               >
                 {content}

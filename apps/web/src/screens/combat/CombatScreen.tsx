@@ -15,7 +15,7 @@ import { useFollowTurn } from '../party/useFollowTurn';
 import { GameIcon } from '../../ui/GameIcon';
 import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { Button, IconButton } from '../../ui/primitives';
-import { IconClose, IconDice, IconExit, IconHistory, IconPrev, IconSettings } from '../../ui/icons';
+import { IconClose, IconDice, IconExit, IconHidden, IconHistory, IconHudCompact, IconHudFull, IconPrev, IconSettings, IconShown } from '../../ui/icons';
 import { Drawer } from '../../ui/Drawer';
 import { useToastOffset } from '../../ui/Toasts';
 import { useAtLeast } from '../../ui/useBreakpoint';
@@ -324,9 +324,9 @@ const CombatHud: React.FC<{
           <IconButton label="К моему герою" onClick={onFocusHero}>
             <GameIcon name="compass" kind="item" size={18} />
           </IconButton>
-          <Button size="sm" variant="primary" onClick={onToggleHudHidden}>
-            Показать HUD
-          </Button>
+          <IconButton label="Показать HUD" onClick={onToggleHudHidden}>
+            <IconShown width={18} height={18} />
+          </IconButton>
         </div>
       </div>
     );
@@ -379,23 +379,16 @@ const CombatHud: React.FC<{
               )}
             </div>
           )}
-          <Button
-            size="sm"
-            variant={compact ? 'primary' : 'ghost'}
+          <IconButton
+            label={compact ? 'Полный HUD' : 'Компактный HUD'}
             onClick={onToggleCompact}
-            title={compact ? 'Переключить на полный боевой HUD' : 'Переключить на компактный боевой HUD'}
           >
-            {compact ? 'Полный HUD' : 'Компактный'}
-          </Button>
+            {compact ? <IconHudFull width={20} height={20} /> : <IconHudCompact width={20} height={20} />}
+          </IconButton>
           {hasMap && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={onToggleHudHidden}
-              title="Свернуть боевой HUD для свободного обзора карты"
-            >
-              Свернуть HUD
-            </Button>
+            <IconButton label="Свернуть HUD" onClick={onToggleHudHidden}>
+              <IconHidden width={20} height={20} />
+            </IconButton>
           )}
           {compact && (
             <IconButton

@@ -30,6 +30,8 @@ export { default as IconInitiative } from '~icons/ph/clock-countdown-fill';
 export { default as IconPerception } from '~icons/ph/eye-fill';
 export { default as IconShown } from '~icons/ph/eye-bold';
 export { default as IconHidden } from '~icons/ph/eye-slash-bold';
+export { default as IconHudFull } from '~icons/ph/arrows-out-simple-bold';
+export { default as IconHudCompact } from '~icons/ph/arrows-in-simple-bold';
 export { default as IconProficiency } from '~icons/ph/star-fill';
 export { default as IconHistory } from '~icons/game-icons/scroll-quill';
 export { default as IconRest } from '~icons/ph/campfire-fill';

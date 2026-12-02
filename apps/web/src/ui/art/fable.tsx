@@ -499,7 +499,7 @@ const Flourish: React.FC<{ x: number; y: number }> = ({ x, y }) => {
       <div className="fb-writ-haze" />
       <div className="fb-writ">
         <span ref={word} className="fb-writ__word" style={{ animationDelay: `${FLY_MS}ms`, animationDuration: `${WRITE_MS}ms` }}>
-          Альбион
+          Фэнтези
         </span>
         <svg className="fb-writ__swash" viewBox="0 0 400 40" preserveAspectRatio="none" fill="none" aria-hidden>
           <path pathLength={1} d="M10 22C80 30 150 30 200 18C250 6 330 8 390 22" style={{ animationDelay: `${FLY_MS + WRITE_MS - 120}ms` }} />

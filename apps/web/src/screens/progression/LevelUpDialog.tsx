@@ -97,9 +97,11 @@ export const LevelUpDialog: React.FC<{ open: boolean; onClose: () => void }> = (
       }
     >
       {draft ? (
-        <LevelPlanView build={draft} level={level} onChange={setDraft} onHitDieRolled={keepHitDie} />
+        <LevelPlanView className="pb-8" build={draft} level={level} onChange={setDraft} onHitDieRolled={keepHitDie} />
       ) : (
-        <ClassPick build={build} onPick={(id) => setDraft(addLevel(build, id))} />
+        <div className="pb-8">
+          <ClassPick build={build} onPick={(id) => setDraft(addLevel(build, id))} />
+        </div>
       )}
     </Dialog>
   );
