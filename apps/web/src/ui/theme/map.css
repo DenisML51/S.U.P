@@ -1085,3 +1085,42 @@
 .ui-board[data-aligning] .ui-board__tokens > .ui-token {
   pointer-events: none;
 }
+
+.ui-board__vectors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+.ui-vector-mark {
+  pointer-events: visiblePainted;
+  transition: opacity 0.15s;
+}
+.ui-vector-mark[data-hidden] {
+  opacity: 0.55;
+  stroke-dasharray: 8 6;
+}
+.ui-vector-mark[data-selected] {
+  filter: drop-shadow(0 0 6px rgb(var(--c-frame-bright)));
+}
+
+.ui-mark--interactive {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.ui-mark[data-selected] {
+  outline: 2px solid rgb(var(--c-frame-bright));
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.ui-mark__note-dot {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(var(--c-frame-bright));
+  border: 1.5px solid rgb(var(--c-bg));
+}

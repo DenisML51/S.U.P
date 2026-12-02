@@ -210,9 +210,17 @@ Shift+тянуть, пинг Alt+клик, перенос на карту пол
 (`TokenInspector`), создание НПС с карты, живая карта `PlayerMapBackdrop` под кликабельным HUD в `CombatScreen` с
 плавной сменой карты, титром и кнопкой «К моему герою», кнопка «Карта» на столе партии.
 
-### [ ] M3 Пометки
+### [x] M3 Пометки
 Иконки (`IconPicker`), подписи, заметки на Markdown (`Prose`), карандаш, фигуры, флаг «только мастеру», пинги
 игроков, отмена у мастера (Ctrl+Z, ~50 шагов, стек в сторе, как у листа).
+
+Сделано: таблица `map_marks` (миграция 0019, право `itd_api` в production), контракты `@itd/schema/map.ts`
+(`icon`, `label`, `drawing`, `shape`, `note`, `hidden`, `map.ping`), CRUD и `POST /maps/:mapId/ping` в
+`maps.service.ts` / `maps.routes.ts` с фильтрацией скрытых пометок для игроков и копированием при дублировании
+карты, тесты в `maps.test.ts`. Клиент: стек отмены Ctrl+Z (~50 шагов) и `map.ping` в `useMapStore`, SVG-слой
+рисунков и фигур (круг, конус 53°, линия, квадрат) + перетаскиваемые иконки/подписи в `MapBoard`, вкладка
+«Пометки» (`MapMarksPanel`) с поиском иконок из `ICON_GROUPS`, Markdown-заметками (`MarkdownField` / `Prose`
+в `MarkNoteDialog`) и пингами у мастера и игроков.
 
 ### [ ] M4 Бой на карте
 - `party_combats.map_id`. В `StartCombatDialog` участники предлагаются из фишек карты.

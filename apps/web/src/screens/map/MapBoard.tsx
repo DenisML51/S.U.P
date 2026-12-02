@@ -8,6 +8,7 @@ import {
   type Footprint,
 } from '@itd/game-logic';
 import { GameIcon, type GameIconId } from '../../ui/GameIcon';
+import { conePoints } from './markView';
 import { MapToken, type MapTokenProps, type TokenViewer } from './MapToken';
 
 /** How the grid is laid over the picture. Sizes in px of the image. */
@@ -30,15 +31,33 @@ export interface BoardToken extends Omit<MapTokenProps, 'cell' | 'viewer' | 'sel
   movable: boolean;
 }
 
-/** A mark set freely on the map (px of the image): an icon or a text. */
+/** A mark set freely on the map (px of the image): an icon, a label, a pencil drawing or an area shape. */
 export interface BoardMark {
   id: string;
-  kind: 'icon' | 'label';
+  kind: 'icon' | 'label' | 'drawing' | 'shape';
   x: number;
   y: number;
   icon?: GameIconId;
   text?: string;
+  color?: string;
+  size?: number;
+  points?: { x: number; y: number }[];
+  strokeWidth?: number;
+  shape?: 'circle' | 'cone' | 'line' | 'square';
+  dx?: number;
+  dy?: number;
+  opacity?: number;
+  note?: string;
   hidden?: boolean;
+}
+
+/** Active master mark-placement or drawing tool on `MapBoard`. */
+export interface BoardMarkTool {
+  kind: 'icon' | 'label' | 'drawing' | 'shape';
+  shape?: 'circle' | 'cone' | 'line' | 'square';
+  color: string;
+  strokeWidth: number;
+  opacity: number;
 }
 
 export interface BoardPing {
@@ -73,6 +92,9 @@ type Gesture =
   | { kind: 'marquee'; startX: number; startY: number; curX: number; curY: number }
   | { kind: 'caliper-move'; startWorldX: number; startWorldY: number; startOffsetX: number; startOffsetY: number; startCaliper: Cell }
   | { kind: 'caliper-scale'; anchorX: number; anchorY: number; span: number }
+  | { kind: 'draw'; points: { x: number; y: number }[] }
+  | { kind: 'shape'; shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'mark-drag'; id: string; startX: number; startY: number; origX: number; origY: number; x: number; y: number; moved: boolean }
   | {
       kind: 'token';
       id: string;
@@ -126,6 +148,14 @@ export const MapBoard: React.FC<{
   onDropItem?: (payload: string, cell: Cell) => void;
   /** Interactive 3×3 on-map grid caliper: drag to shift offset, drag corner to resize cell. */
   alignGrid?: { onChange: (patch: Partial<GridSettings>) => void; onDone: () => void } | null;
+  /** Active mark tool for placing icons/labels or drawing freehand/shapes. */
+  markTool?: BoardMarkTool | null;
+  selectedMarkId?: string | null;
+  onMarkClick?: (mark: BoardMark) => void;
+  onMoveMark?: (markId: string, to: { x: number; y: number }) => void;
+  onPlaceMarkAt?: (at: { x: number; y: number }) => void;
+  onDrawComplete?: (points: { x: number; y: number }[]) => void;
+  onShapeComplete?: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }) => void;
   /** Bumped to fly the camera to a token. */
   focus?: { tokenId: string; nonce: number } | null;
   /** A click on the map (not a drag): the cell under it, if it is on the grid. */
@@ -152,6 +182,13 @@ export const MapBoard: React.FC<{
   selectBox = false,
   onDropItem,
   alignGrid = null,
+  markTool = null,
+  selectedMarkId = null,
+  onMarkClick,
+  onMoveMark,
+  onPlaceMarkAt,
+  onDrawComplete,
+  onShapeComplete,
   focus,
   onCellClick,
   children,
@@ -343,6 +380,22 @@ export const MapBoard: React.FC<{
       setGesture({ kind: 'ruler', from, to: from });
       return;
     }
+    if (viewer === 'master' && markTool) {
+      const wx = Math.max(0, Math.min(width, world.x));
+      const wy = Math.max(0, Math.min(height, world.y));
+      if (markTool.kind === 'icon' || markTool.kind === 'label') {
+        onPlaceMarkAt?.({ x: Math.round(wx), y: Math.round(wy) });
+        return;
+      }
+      if (markTool.kind === 'drawing') {
+        setGesture({ kind: 'draw', points: [{ x: Math.round(wx), y: Math.round(wy) }] });
+        return;
+      }
+      if (markTool.kind === 'shape') {
+        setGesture({ kind: 'shape', shape: markTool.shape ?? 'circle', x: Math.round(wx), y: Math.round(wy), dx: 0, dy: 0 });
+        return;
+      }
+    }
     if (viewer === 'master' && (selectBox || event.ctrlKey || event.metaKey)) {
       setGesture({ kind: 'marquee', startX: world.x, startY: world.y, curX: world.x, curY: world.y });
       return;
@@ -381,6 +434,28 @@ export const MapBoard: React.FC<{
       cx: event.clientX,
       cy: event.clientY,
     });
+  };
+
+  const onMarkDown = (mark: BoardMark) => (event: React.PointerEvent) => {
+    if (event.button !== 0 || event.altKey || markTool) return;
+    event.stopPropagation();
+    if (viewer === 'master' && (mark.kind === 'icon' || mark.kind === 'label') && onMoveMark) {
+      viewport.current!.setPointerCapture(event.pointerId);
+      const world = toWorld(event.clientX, event.clientY);
+      setGesture({
+        kind: 'mark-drag',
+        id: mark.id,
+        startX: world.x,
+        startY: world.y,
+        origX: mark.x,
+        origY: mark.y,
+        x: mark.x,
+        y: mark.y,
+        moved: false,
+      });
+    } else {
+      onMarkClick?.(mark);
+    }
   };
 
   const onCaliperMoveDown = (event: React.PointerEvent) => {
@@ -449,6 +524,29 @@ export const MapBoard: React.FC<{
       alignGrid.onChange({ cell, offsetX, offsetY });
       return;
     }
+    if (gesture.kind === 'draw') {
+      const wx = Math.round(Math.max(0, Math.min(width, world.x)));
+      const wy = Math.round(Math.max(0, Math.min(height, world.y)));
+      const last = gesture.points[gesture.points.length - 1]!;
+      if (Math.hypot(wx - last.x, wy - last.y) >= 6 && gesture.points.length < 400) {
+        setGesture({ ...gesture, points: [...gesture.points, { x: wx, y: wy }] });
+      }
+      return;
+    }
+    if (gesture.kind === 'shape') {
+      const wx = Math.round(Math.max(0, Math.min(width, world.x)));
+      const wy = Math.round(Math.max(0, Math.min(height, world.y)));
+      setGesture({ ...gesture, dx: wx - gesture.x, dy: wy - gesture.y });
+      return;
+    }
+    if (gesture.kind === 'mark-drag') {
+      const dx = world.x - gesture.startX;
+      const dy = world.y - gesture.startY;
+      const x = Math.round(Math.max(0, Math.min(width, gesture.origX + dx)));
+      const y = Math.round(Math.max(0, Math.min(height, gesture.origY + dy)));
+      setGesture({ ...gesture, x, y, moved: gesture.moved || Math.hypot(dx, dy) > 4 });
+      return;
+    }
     if (gesture.kind === 'marquee') {
       setGesture({ ...gesture, curX: world.x, curY: world.y });
       return;
@@ -476,6 +574,19 @@ export const MapBoard: React.FC<{
         const cell = cellAt(world.x, world.y);
         if (cell.x >= 0 && cell.y >= 0 && cell.x < columns && cell.y < rows) onCellClick(cell);
       }
+    }
+    if (gesture.kind === 'draw') {
+      if (gesture.points.length >= 2) onDrawComplete?.(gesture.points);
+    }
+    if (gesture.kind === 'shape') {
+      if (Math.hypot(gesture.dx, gesture.dy) >= 8) {
+        onShapeComplete?.({ shape: gesture.shape, x: gesture.x, y: gesture.y, dx: gesture.dx, dy: gesture.dy });
+      }
+    }
+    if (gesture.kind === 'mark-drag') {
+      const mark = marks.find((m) => m.id === gesture.id);
+      if (gesture.moved) onMoveMark?.(gesture.id, { x: gesture.x, y: gesture.y });
+      else if (mark) onMarkClick?.(mark);
     }
     if (gesture.kind === 'marquee') {
       const x1 = Math.min(gesture.startX, gesture.curX);
@@ -515,6 +626,12 @@ export const MapBoard: React.FC<{
   const feet = path ? pathFeet(path, grid.feetPerCell) : 0;
   const ruler = gesture?.kind === 'ruler' ? gesture : null;
   const marquee = gesture?.kind === 'marquee' ? gesture : null;
+  const liveDraw = gesture?.kind === 'draw' ? gesture : null;
+  const liveShape = gesture?.kind === 'shape' ? gesture : null;
+  const draggedMark = gesture?.kind === 'mark-drag' ? gesture : null;
+  const visibleMarks = marks.filter((mark) => viewer === 'master' || !mark.hidden);
+  const vectorMarks = visibleMarks.filter((m) => m.kind === 'drawing' || m.kind === 'shape');
+  const pinMarks = visibleMarks.filter((m) => m.kind === 'icon' || m.kind === 'label');
   const center = (c: Cell, size = 1) => ({
     x: grid.offsetX + (c.x + size / 2) * grid.cell,
     y: grid.offsetY + (c.y + size / 2) * grid.cell,
@@ -636,18 +753,185 @@ export const MapBoard: React.FC<{
             </text>
           </svg>
         )}
-        {marks
-          .filter((mark) => viewer === 'master' || !mark.hidden)
-          .map((mark) => (
+        {(vectorMarks.length > 0 || liveDraw || liveShape) && (
+          <svg className="ui-board__vectors" width={width} height={height}>
+            {vectorMarks.map((mark) => {
+              const selected = mark.id === selectedMarkId;
+              const stroke = mark.color ?? '#e6c278';
+              const strokeW = mark.strokeWidth ?? 3;
+              const fillOpacity = mark.opacity ?? 0.32;
+              const click = (event: React.MouseEvent) => {
+                if (markTool) return;
+                event.stopPropagation();
+                onMarkClick?.(mark);
+              };
+              const common = {
+                className: 'ui-vector-mark',
+                'data-hidden': mark.hidden ? '' : undefined,
+                'data-selected': selected ? '' : undefined,
+                onClick: click,
+                style: { cursor: markTool ? 'inherit' : 'pointer' },
+              };
+              if (mark.kind === 'drawing' && mark.points && mark.points.length >= 2) {
+                return (
+                  <polyline
+                    key={mark.id}
+                    {...common}
+                    points={mark.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={strokeW}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                );
+              }
+              if (mark.kind === 'shape' && mark.shape) {
+                const dx = mark.dx ?? 0;
+                const dy = mark.dy ?? 0;
+                if (mark.shape === 'circle') {
+                  return (
+                    <circle
+                      key={mark.id}
+                      {...common}
+                      cx={mark.x}
+                      cy={mark.y}
+                      r={Math.hypot(dx, dy)}
+                      fill={stroke}
+                      fillOpacity={fillOpacity}
+                      stroke={stroke}
+                      strokeWidth={strokeW}
+                    />
+                  );
+                }
+                if (mark.shape === 'square') {
+                  return (
+                    <rect
+                      key={mark.id}
+                      {...common}
+                      x={Math.min(mark.x, mark.x + dx)}
+                      y={Math.min(mark.y, mark.y + dy)}
+                      width={Math.abs(dx)}
+                      height={Math.abs(dy)}
+                      fill={stroke}
+                      fillOpacity={fillOpacity}
+                      stroke={stroke}
+                      strokeWidth={strokeW}
+                    />
+                  );
+                }
+                if (mark.shape === 'line') {
+                  return (
+                    <line
+                      key={mark.id}
+                      {...common}
+                      x1={mark.x}
+                      y1={mark.y}
+                      x2={mark.x + dx}
+                      y2={mark.y + dy}
+                      stroke={stroke}
+                      strokeWidth={Math.max(strokeW, 4)}
+                      strokeLinecap="round"
+                    />
+                  );
+                }
+                return (
+                  <polygon
+                    key={mark.id}
+                    {...common}
+                    points={conePoints(mark.x, mark.y, dx, dy)}
+                    fill={stroke}
+                    fillOpacity={fillOpacity}
+                    stroke={stroke}
+                    strokeWidth={strokeW}
+                  />
+                );
+              }
+              return null;
+            })}
+            {liveDraw && liveDraw.points.length >= 2 && markTool && (
+              <polyline
+                points={liveDraw.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                fill="none"
+                stroke={markTool.color}
+                strokeWidth={markTool.strokeWidth}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.85}
+              />
+            )}
+            {liveShape && markTool && (
+              liveShape.shape === 'circle' ? (
+                <circle
+                  cx={liveShape.x}
+                  cy={liveShape.y}
+                  r={Math.hypot(liveShape.dx, liveShape.dy)}
+                  fill={markTool.color}
+                  fillOpacity={markTool.opacity}
+                  stroke={markTool.color}
+                  strokeWidth={markTool.strokeWidth}
+                />
+              ) : liveShape.shape === 'square' ? (
+                <rect
+                  x={Math.min(liveShape.x, liveShape.x + liveShape.dx)}
+                  y={Math.min(liveShape.y, liveShape.y + liveShape.dy)}
+                  width={Math.abs(liveShape.dx)}
+                  height={Math.abs(liveShape.dy)}
+                  fill={markTool.color}
+                  fillOpacity={markTool.opacity}
+                  stroke={markTool.color}
+                  strokeWidth={markTool.strokeWidth}
+                />
+              ) : liveShape.shape === 'line' ? (
+                <line
+                  x1={liveShape.x}
+                  y1={liveShape.y}
+                  x2={liveShape.x + liveShape.dx}
+                  y2={liveShape.y + liveShape.dy}
+                  stroke={markTool.color}
+                  strokeWidth={Math.max(markTool.strokeWidth, 4)}
+                  strokeLinecap="round"
+                />
+              ) : (
+                <polygon
+                  points={conePoints(liveShape.x, liveShape.y, liveShape.dx, liveShape.dy)}
+                  fill={markTool.color}
+                  fillOpacity={markTool.opacity}
+                  stroke={markTool.color}
+                  strokeWidth={markTool.strokeWidth}
+                />
+              )
+            )}
+          </svg>
+        )}
+        {pinMarks.map((mark) => {
+          const isMoving = draggedMark?.id === mark.id;
+          const mx = isMoving ? draggedMark.x : mark.x;
+          const my = isMoving ? draggedMark.y : mark.y;
+          const scale = mark.size ?? 1;
+          const clickable = Boolean(onMarkClick && (viewer === 'master' || mark.note));
+          return (
             <div
               key={mark.id}
-              className={`ui-mark ui-mark--${mark.kind}`}
+              className={`ui-mark ui-mark--${mark.kind}${clickable ? ' ui-mark--interactive' : ''}`}
               data-hidden={mark.hidden ? '' : undefined}
-              style={{ left: mark.x, top: mark.y, '--mark-cell': `${grid.cell}px` } as React.CSSProperties}
+              data-selected={mark.id === selectedMarkId ? '' : undefined}
+              style={
+                {
+                  left: mx,
+                  top: my,
+                  color: mark.color,
+                  '--mark-cell': `${grid.cell * scale}px`,
+                } as React.CSSProperties
+              }
+              onPointerDown={onMarkDown(mark)}
+              title={mark.note ? 'Нажмите, чтобы открыть заметку' : undefined}
             >
               {mark.kind === 'icon' ? <GameIcon name={mark.icon} kind="item" /> : mark.text}
+              {mark.note && <span className="ui-mark__note-dot" aria-hidden />}
             </div>
-          ))}
+          );
+        })}
         {dropCell && (
           <div
             className="ui-board__target"

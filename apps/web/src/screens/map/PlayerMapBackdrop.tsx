@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { PartyDto, PartyMapDto } from '@itd/schema';
+import type { MapMarkDto, PartyDto, PartyMapDto } from '@itd/schema';
 import { assetUrl } from '../../data/api/client';
-import { useMapStore } from '../../store/useMapStore';
+import { useMapPings, useMapStore } from '../../store/useMapStore';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard } from './MapBoard';
+import { MarkNoteDialog, toBoardMark } from './markView';
 import { toBoardToken } from './tokenView';
 
 /**
@@ -21,10 +22,13 @@ export const PlayerMapBackdrop: React.FC<{
   focusNonce: number;
 }> = ({ party, map, heroTokenId, userId, focusNonce }) => {
   const moveToken = useMapStore((s) => s.moveToken);
+  const ping = useMapStore((s) => s.ping);
+  const pings = useMapPings(map.id);
   const viewer = party.role === 'master' ? 'master' : 'player';
 
   const [title, setTitle] = useState<{ map: PartyMapDto; nonce: number } | null>(null);
   const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
+  const [openNote, setOpenNote] = useState<MapMarkDto | null>(null);
   const prevMapId = useRef<string | null>(null);
 
   // Moving onto another map (or landing on a map while the screen is open) shows its title and centres on the hero.
@@ -51,6 +55,8 @@ export const PlayerMapBackdrop: React.FC<{
       }),
     [map.tokens, party, viewer, userId],
   );
+
+  const marks = useMemo(() => map.marks.map(toBoardMark), [map.marks]);
 
   return (
     <div className="absolute inset-0 z-0">
@@ -87,12 +93,20 @@ export const PlayerMapBackdrop: React.FC<{
               )
             }
             tokens={tokens}
+            marks={marks}
+            pings={pings}
             viewer={viewer}
             focus={focus}
             onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path)}
+            onPing={(at) => void ping(party.id, map.id, at)}
+            onMarkClick={(clicked) => {
+              const found = map.marks.find((m) => m.id === clicked.id);
+              if (found?.note) setOpenNote(found);
+            }}
           />
         </motion.div>
       </AnimatePresence>
+      <MarkNoteDialog mark={openNote} setting={party.setting} onClose={() => setOpenNote(null)} />
       {title && (
         <LocationTitle
           key={title.nonce}

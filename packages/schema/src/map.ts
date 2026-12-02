@@ -21,6 +21,10 @@ export const MAP_LIMITS = {
   maxTokenSize: 4,
   tokenLabel: 60,
   tokensPerMap: 200,
+  marksPerMap: 300,
+  markText: 120,
+  markNote: 4000,
+  drawingPoints: 400,
 } as const;
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Цвет в виде #rrggbb');
@@ -99,6 +103,7 @@ export type ReorderMapsRequest = z.input<typeof ReorderMapsRequestSchema>;
 
 export const PartyMapParamsSchema = z.object({ id: z.uuid(), mapId: z.uuid() });
 export const PartyTokenParamsSchema = z.object({ id: z.uuid(), tokenId: z.uuid() });
+export const PartyMarkParamsSchema = z.object({ id: z.uuid(), markId: z.uuid() });
 
 /** Upload purpose of an image (`POST /api/assets?purpose=map`): a map keeps its size, up to the limit. */
 export const AssetUploadQuerySchema = z.object({ purpose: z.enum(['art', 'map']).default('art') });
@@ -177,6 +182,86 @@ export const TransferTokensRequestSchema = z.object({
 });
 export type TransferTokensRequest = z.input<typeof TransferTokensRequestSchema>;
 
+// ---------------------------------------------------------------------------------------------
+// Marks & Pings (M3)
+// ---------------------------------------------------------------------------------------------
+
+export const MarkKindSchema = z.enum(['icon', 'label', 'drawing', 'shape']);
+export type MarkKind = z.infer<typeof MarkKindSchema>;
+
+export const ShapeKindSchema = z.enum(['circle', 'cone', 'line', 'square']);
+export type ShapeKind = z.infer<typeof ShapeKindSchema>;
+
+const mapCoord = z.number().min(0).max(MAP_LIMITS.maxSide);
+export const MapPointSchema = z.object({ x: mapCoord, y: mapCoord });
+export type MapPoint = z.infer<typeof MapPointSchema>;
+
+export const IconMarkDataSchema = z.object({
+  icon: z.string().trim().min(1).max(40),
+  color: hexColor.default('#e6c278'),
+  size: z.number().min(0.5).max(3).default(1),
+});
+export const LabelMarkDataSchema = z.object({
+  text: z.string().trim().min(1, 'Введите подпись').max(MAP_LIMITS.markText),
+  color: hexColor.default('#f4ead5'),
+  size: z.number().min(0.6).max(3).default(1),
+});
+export const DrawingMarkDataSchema = z.object({
+  points: z.array(MapPointSchema).min(2).max(MAP_LIMITS.drawingPoints),
+  color: hexColor.default('#e6c278'),
+  strokeWidth: z.number().min(1).max(24).default(4),
+});
+export const ShapeMarkDataSchema = z.object({
+  shape: ShapeKindSchema,
+  dx: z.number().min(-MAP_LIMITS.maxSide).max(MAP_LIMITS.maxSide),
+  dy: z.number().min(-MAP_LIMITS.maxSide).max(MAP_LIMITS.maxSide),
+  color: hexColor.default('#d14949'),
+  opacity: z.number().min(0.05).max(0.9).default(0.32),
+  strokeWidth: z.number().min(1).max(16).default(3),
+});
+
+export type IconMarkData = z.infer<typeof IconMarkDataSchema>;
+export type LabelMarkData = z.infer<typeof LabelMarkDataSchema>;
+export type DrawingMarkData = z.infer<typeof DrawingMarkDataSchema>;
+export type ShapeMarkData = z.infer<typeof ShapeMarkDataSchema>;
+export type MarkData = IconMarkData | LabelMarkData | DrawingMarkData | ShapeMarkData;
+
+const markNote = z.string().max(MAP_LIMITS.markNote).default('');
+
+export const CreateMarkRequestSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('icon'), x: mapCoord, y: mapCoord, data: IconMarkDataSchema, note: markNote, hidden: z.boolean().default(false) }),
+  z.object({ kind: z.literal('label'), x: mapCoord, y: mapCoord, data: LabelMarkDataSchema, note: markNote, hidden: z.boolean().default(false) }),
+  z.object({ kind: z.literal('drawing'), x: mapCoord, y: mapCoord, data: DrawingMarkDataSchema, note: markNote, hidden: z.boolean().default(false) }),
+  z.object({ kind: z.literal('shape'), x: mapCoord, y: mapCoord, data: ShapeMarkDataSchema, note: markNote, hidden: z.boolean().default(false) }),
+]);
+export type CreateMarkRequest = z.input<typeof CreateMarkRequestSchema>;
+
+export const UpdateMarkRequestSchema = z
+  .object({
+    x: mapCoord,
+    y: mapCoord,
+    data: z.union([IconMarkDataSchema, LabelMarkDataSchema, DrawingMarkDataSchema, ShapeMarkDataSchema]),
+    note: z.string().max(MAP_LIMITS.markNote),
+    hidden: z.boolean(),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Нечего менять');
+export type UpdateMarkRequest = z.input<typeof UpdateMarkRequestSchema>;
+
+export const PingMapRequestSchema = z.object({ x: mapCoord, y: mapCoord });
+export type PingMapRequest = z.input<typeof PingMapRequestSchema>;
+
+export interface MapMarkDto {
+  id: string;
+  mapId: string;
+  kind: MarkKind;
+  x: number;
+  y: number;
+  data: MarkData;
+  note: string;
+  hidden: boolean;
+}
+
 /** Safe public face of an NPC standing on a map (no HP numbers, AC or master notes). */
 export interface MapTokenNpcView {
   name: string;
@@ -216,6 +301,7 @@ export interface PartyMapDto {
   entry: MapCell | null;
   position: number;
   tokens: MapTokenDto[];
+  marks: MapMarkDto[];
   createdAt: string;
   updatedAt: string;
 }

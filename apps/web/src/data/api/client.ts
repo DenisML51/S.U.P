@@ -1,11 +1,15 @@
 import type {
   CreateMapRequest,
+  CreateMarkRequest,
+  MapMarkDto,
   MapTokenDto,
   MoveTokenRequest,
   PartyMapDto,
+  PingMapRequest,
   PlaceTokenRequest,
   TransferTokensRequest,
   UpdateMapRequest,
+  UpdateMarkRequest,
   UpdateTokenRequest,
   AddCombatantsRequest,
   AuthResponse,
@@ -242,6 +246,14 @@ export const api = {
       apiClient.request<MapTokenDto[]>(`/parties/${encode(partyId)}/tokens/transfer`, { method: 'POST', body }),
     removeToken: (partyId: string, tokenId: string) =>
       apiClient.request<void>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}`, { method: 'DELETE' }),
+    createMark: (partyId: string, mapId: string, body: CreateMarkRequest) =>
+      apiClient.request<MapMarkDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/marks`, { method: 'POST', body }),
+    updateMark: (partyId: string, markId: string, body: UpdateMarkRequest) =>
+      apiClient.request<MapMarkDto>(`/parties/${encode(partyId)}/marks/${encode(markId)}`, { method: 'PATCH', body }),
+    removeMark: (partyId: string, markId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/marks/${encode(markId)}`, { method: 'DELETE' }),
+    ping: (partyId: string, mapId: string, body: PingMapRequest) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/ping`, { method: 'POST', body }),
   },
   rolls: {
     list: (id: string) => apiClient.request<TableRollsDto>(`/parties/${encode(id)}/rolls`),

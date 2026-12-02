@@ -3,6 +3,7 @@ import type {
   CharacterSummary,
   MapCell,
   MapGrid,
+  MarkData,
   NpcCocStats,
   NpcDndAttack,
   TableCheck,
@@ -323,6 +324,28 @@ export const mapTokens = pgTable(
   ],
 );
 
+/** Persistent master marks on a map: icons, text labels, freehand pencil drawings and area shapes, with optional Markdown notes. */
+export const mapMarks = pgTable(
+  'map_marks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['icon', 'label', 'drawing', 'shape'] }).notNull(),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    data: jsonb('data').$type<MarkData>().notNull(),
+    note: text('note').notNull().default(''),
+    hidden: boolean('hidden').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('map_marks_party_map_idx').on(t.partyId, t.mapId)],
+);
+
 /** The party's fight, while one goes on. */
 export const partyCombats = pgTable('party_combats', {
   partyId: uuid('party_id')
@@ -412,3 +435,4 @@ export type PartyRow = typeof parties.$inferSelect;
 export type PartyNpcRow = typeof partyNpcs.$inferSelect;
 export type PartyMapRow = typeof partyMaps.$inferSelect;
 export type MapTokenRow = typeof mapTokens.$inferSelect;
+export type MapMarkRow = typeof mapMarks.$inferSelect;

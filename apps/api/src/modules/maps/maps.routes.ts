@@ -1,13 +1,17 @@
 import {
   CreateMapRequestSchema,
+  CreateMarkRequestSchema,
   MoveTokenRequestSchema,
   PartyMapParamsSchema,
+  PartyMarkParamsSchema,
   PartyParamsSchema,
   PartyTokenParamsSchema,
+  PingMapRequestSchema,
   PlaceTokenRequestSchema,
   ReorderMapsRequestSchema,
   TransferTokensRequestSchema,
   UpdateMapRequestSchema,
+  UpdateMarkRequestSchema,
   UpdateTokenRequestSchema,
 } from '@itd/schema';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -91,4 +95,32 @@ export const mapRoutes: FastifyPluginAsyncZod<MapRoutesOptions> = async (app, { 
     await maps.removeToken(request.userId, request.params.id, request.params.tokenId);
     return reply.status(204).send();
   });
+
+  // Marks & pings
+  app.post(
+    '/parties/:id/maps/:mapId/marks',
+    { schema: { params: PartyMapParamsSchema, body: CreateMarkRequestSchema } },
+    async (request, reply) =>
+      reply.status(201).send(await maps.createMark(request.userId, request.params.id, request.params.mapId, request.body)),
+  );
+
+  app.patch(
+    '/parties/:id/marks/:markId',
+    { schema: { params: PartyMarkParamsSchema, body: UpdateMarkRequestSchema } },
+    async (request) => maps.updateMark(request.userId, request.params.id, request.params.markId, request.body),
+  );
+
+  app.delete('/parties/:id/marks/:markId', { schema: { params: PartyMarkParamsSchema } }, async (request, reply) => {
+    await maps.removeMark(request.userId, request.params.id, request.params.markId);
+    return reply.status(204).send();
+  });
+
+  app.post(
+    '/parties/:id/maps/:mapId/ping',
+    { schema: { params: PartyMapParamsSchema, body: PingMapRequestSchema } },
+    async (request, reply) => {
+      await maps.ping(request.userId, request.params.id, request.params.mapId, request.body);
+      return reply.status(204).send();
+    },
+  );
 };

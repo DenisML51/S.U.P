@@ -13,6 +13,8 @@ export type PartyEvent =
   | { type: 'maps'; partyId: string }
   /** A token stepped across a map. */
   | { type: 'mapToken'; partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }
+  /** Someone pinged a spot on a map. */
+  | { type: 'mapPing'; partyId: string; mapId: string; x: number; y: number; by: string }
   | { type: 'message'; partyId: string; message: PartyMessageDto }
   | { type: 'roll'; partyId: string; roll: TableRollDto }
   | { type: 'rollCall'; partyId: string; call: TableRollCallDto };
@@ -46,6 +48,7 @@ export function createWorkspace(userId: string, session: SessionManager): Worksp
     onPartyChanged: (partyId) => emitParty({ type: 'changed', partyId }),
     onPartyMaps: (partyId) => emitParty({ type: 'maps', partyId }),
     onMapToken: (event) => emitParty({ type: 'mapToken', ...event }),
+    onMapPing: (event) => emitParty({ type: 'mapPing', ...event }),
     onPartyMessage: (partyId, message) => emitParty({ type: 'message', partyId, message }),
     onPartyRoll: (partyId, roll) => emitParty({ type: 'roll', partyId, roll }),
     onPartyRollCall: (partyId, call) => emitParty({ type: 'rollCall', partyId, call }),

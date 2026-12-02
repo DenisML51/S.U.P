@@ -1,4 +1,4 @@
-import { migrateCharacter, type MapTokenDto, type PartyDto, type PartyMapDto, type WsServerMessage } from '@itd/schema';
+import { migrateCharacter, type MapMarkDto, type MapTokenDto, type PartyDto, type PartyMapDto, type WsServerMessage } from '@itd/schema';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { registerUser, useTestApp } from './helpers';
@@ -338,5 +338,64 @@ describe('map tokens and transfer', () => {
     const dup = (await call(app, master, 'POST', `/parties/${partyId}/maps/${map2.id}/duplicate`)).json<PartyMapDto>();
     expect(dup.tokens).toHaveLength(1);
     expect(dup.tokens[0]).toMatchObject({ kind: 'prop', label: 'Телега', x: 4, y: 4, size: 2 });
+  });
+});
+
+describe('map marks and pings', () => {
+  it('lets the master place, edit, hide, copy and delete marks and broadcasts pings', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const heroId = await seatHero(app, player, partyId, 'Алиса');
+    const pic = await mapPicture(app, master, 1000, 1000);
+    const map = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Зал', imageAssetId: pic.id })).json<PartyMapDto>();
+    await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/tokens`, { kind: 'hero', heroId, x: 1, y: 1 });
+
+    // Master creates a public icon mark with a Markdown note and a hidden trap shape.
+    const iconMark = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/marks`, {
+        kind: 'icon',
+        x: 240,
+        y: 310,
+        data: { icon: 'campfire', color: '#e6c278', size: 1.2 },
+        note: '**Костёр** ещё тёплый.',
+      })
+    ).json<MapMarkDto>();
+    expect(iconMark).toMatchObject({ kind: 'icon', x: 240, y: 310, hidden: false, note: '**Костёр** ещё тёплый.' });
+
+    const trap = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/marks`, {
+        kind: 'shape',
+        x: 400,
+        y: 400,
+        data: { shape: 'circle', dx: 120, dy: 0, color: '#d14949', opacity: 0.35, strokeWidth: 3 },
+        hidden: true,
+      })
+    ).json<MapMarkDto>();
+    expect(trap.hidden).toBe(true);
+
+    // Player sees only the public mark, cannot edit or delete marks.
+    const playerMaps = await listMaps(app, player, partyId);
+    expect(playerMaps[0]!.marks.map((m) => m.id)).toEqual([iconMark.id]);
+    expect((await call(app, player, 'PATCH', `/parties/${partyId}/marks/${iconMark.id}`, { hidden: true })).statusCode).toBe(403);
+
+    // Master updates note & duplicates map (both marks copied).
+    expect((await call(app, master, 'PATCH', `/parties/${partyId}/marks/${iconMark.id}`, { note: 'Потух.' })).statusCode).toBe(200);
+    const dup = (await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/duplicate`)).json<PartyMapDto>();
+    expect(dup.marks).toHaveLength(2);
+
+    // Player can ping the map their hero stands on; broadcasts map.ping.
+    const pings: WsServerMessage[] = [];
+    const original = ctx.services.notifier.publish.bind(ctx.services.notifier);
+    ctx.services.notifier.publish = (users, msg) => {
+      pings.push(msg);
+      original(users, msg);
+    };
+    expect((await call(app, player, 'POST', `/parties/${partyId}/maps/${map.id}/ping`, { x: 300, y: 450 })).statusCode).toBe(204);
+    ctx.services.notifier.publish = original;
+    expect(pings).toEqual([{ type: 'map.ping', partyId, mapId: map.id, x: 300, y: 450, by: 'Игрок' }]);
+
+    // Master deletes mark.
+    expect((await call(app, master, 'DELETE', `/parties/${partyId}/marks/${iconMark.id}`)).statusCode).toBe(204);
+    expect((await listMaps(app, master, partyId)).find((m) => m.id === map.id)!.marks).toHaveLength(1);
   });
 });

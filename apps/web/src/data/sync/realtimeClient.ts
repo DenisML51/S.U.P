@@ -16,6 +16,8 @@ export interface RealtimeHandlers {
   onPartyMaps: (partyId: string) => void;
   /** A token stepped across a map. */
   onMapToken: (event: { partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }) => void;
+  /** Someone pinged a spot on a map. */
+  onMapPing: (event: { partyId: string; mapId: string; x: number; y: number; by: string }) => void;
   /** Someone wrote at a party's table, to everyone or to this user. */
   onPartyMessage: (partyId: string, message: PartyMessageDto) => void;
   onPartyRoll: (partyId: string, roll: TableRollDto) => void;
@@ -106,6 +108,8 @@ export class RealtimeClient {
         this.handlers.onPartyMaps(message.partyId);
       } else if (message.type === 'map.token') {
         this.handlers.onMapToken(message);
+      } else if (message.type === 'map.ping') {
+        this.handlers.onMapPing(message);
       } else if (message.type === 'party.message') {
         this.handlers.onPartyMessage(message.partyId, message.message);
       } else if (message.type === 'party.roll') {

@@ -193,6 +193,8 @@ export type WsServerMessage =
   | { type: 'party.maps'; partyId: string }
   /** A token stepped across a map: short event for the step animation, filtered to viewers who may see it. */
   | { type: 'map.token'; partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }
+  /** Someone pinged a spot on a map ("look here"); fades away on clients after a couple of seconds. */
+  | { type: 'map.ping'; partyId: string; mapId: string; x: number; y: number; by: string }
   /** A message for this user at a party's table (public, or private to them). */
   | { type: 'party.message'; partyId: string; message: PartyMessageDto }
   /** Dice thrown at a party's table, for this user's screens (see `TableRollRequestSchema`). */

@@ -1,18 +1,26 @@
 import { canStand, footprintInside, straightPath } from '@itd/game-logic';
 import {
   DEFAULT_MAP_GRID,
+  DrawingMarkDataSchema,
+  IconMarkDataSchema,
+  LabelMarkDataSchema,
   MAP_LIMITS,
+  ShapeMarkDataSchema,
   mapCells,
   type CreateMapRequestSchema,
+  type CreateMarkRequestSchema,
   type MapCell,
   type MapGrid,
+  type MapMarkDto,
   type MapTokenDto,
   type MapTokenNpcView,
   type MoveTokenRequestSchema,
   type PartyMapDto,
+  type PingMapRequestSchema,
   type PlaceTokenRequestSchema,
   type TransferTokensRequestSchema,
   type UpdateMapRequestSchema,
+  type UpdateMarkRequestSchema,
   type UpdateTokenRequestSchema,
 } from '@itd/schema';
 import { and, asc, count, eq, inArray, max } from 'drizzle-orm';
@@ -20,6 +28,7 @@ import type { z } from 'zod';
 import type { Database, Transaction } from '../../db/client';
 import {
   assets,
+  mapMarks,
   mapTokens,
   parties,
   partyCombatants,
@@ -28,6 +37,8 @@ import {
   partyMaps,
   partyMembers,
   partyNpcs,
+  users,
+  type MapMarkRow,
   type MapTokenRow,
   type PartyMapRow,
 } from '../../db/schema';
@@ -40,10 +51,34 @@ type PlaceToken = z.output<typeof PlaceTokenRequestSchema>;
 type UpdateToken = z.output<typeof UpdateTokenRequestSchema>;
 type MoveToken = z.output<typeof MoveTokenRequestSchema>;
 type TransferTokens = z.output<typeof TransferTokensRequestSchema>;
+type CreateMark = z.output<typeof CreateMarkRequestSchema>;
+type UpdateMark = z.output<typeof UpdateMarkRequestSchema>;
+type PingMap = z.output<typeof PingMapRequestSchema>;
 
 const MAPS_EVENT = { event: 'party.maps' } as const;
 const mapNotFound = () => notFound('Карта не найдена');
 const tokenNotFound = () => notFound('Фишка не найдена');
+const markNotFound = () => notFound('Пометка не найдена');
+
+const MARK_DATA_SCHEMAS = {
+  icon: IconMarkDataSchema,
+  label: LabelMarkDataSchema,
+  drawing: DrawingMarkDataSchema,
+  shape: ShapeMarkDataSchema,
+} as const;
+
+export function markDto(row: MapMarkRow): MapMarkDto {
+  return {
+    id: row.id,
+    mapId: row.mapId,
+    kind: row.kind,
+    x: row.x,
+    y: row.y,
+    data: row.data,
+    note: row.note,
+    hidden: row.hidden,
+  };
+}
 
 export function tokenDto(row: MapTokenRow, npc?: MapTokenNpcView): MapTokenDto {
   return {
@@ -64,7 +99,7 @@ export function tokenDto(row: MapTokenRow, npc?: MapTokenNpcView): MapTokenDto {
   };
 }
 
-export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = []): PartyMapDto {
+export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = [], marks: MapMarkDto[] = []): PartyMapDto {
   return {
     id: row.id,
     name: row.name,
@@ -76,6 +111,7 @@ export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = []): PartyMapDt
     entry: row.entry ?? null,
     position: row.position,
     tokens,
+    marks,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -144,7 +180,7 @@ export class MapsService {
     if (!seat) throw partyNotFound();
     if (seat.role !== 'master' && !seat.sessionStartedAt) return [];
 
-    const [mapRows, tokenRows, npcRows] = await Promise.all([
+    const [mapRows, tokenRows, markRows, npcRows] = await Promise.all([
       this.db
         .select()
         .from(partyMaps)
@@ -155,6 +191,11 @@ export class MapsService {
         .from(mapTokens)
         .where(eq(mapTokens.partyId, partyId))
         .orderBy(asc(mapTokens.createdAt)),
+      this.db
+        .select()
+        .from(mapMarks)
+        .where(eq(mapMarks.partyId, partyId))
+        .orderBy(asc(mapMarks.createdAt)),
       this.db
         .select({
           id: partyNpcs.id,
@@ -182,16 +223,22 @@ export class MapsService {
     );
 
     if (seat.role === 'master') {
-      const byMap = new Map<string, MapTokenDto[]>();
+      const tokensByMap = new Map<string, MapTokenDto[]>();
       for (const row of tokenRows) {
-        const list = byMap.get(row.mapId) ?? [];
+        const list = tokensByMap.get(row.mapId) ?? [];
         list.push(tokenDto(row, row.npcId ? npcViewById.get(row.npcId) : undefined));
-        byMap.set(row.mapId, list);
+        tokensByMap.set(row.mapId, list);
       }
-      return mapRows.map((row) => mapDto(row, byMap.get(row.id) ?? []));
+      const marksByMap = new Map<string, MapMarkDto[]>();
+      for (const row of markRows) {
+        const list = marksByMap.get(row.mapId) ?? [];
+        list.push(markDto(row));
+        marksByMap.set(row.mapId, list);
+      }
+      return mapRows.map((row) => mapDto(row, tokensByMap.get(row.id) ?? [], marksByMap.get(row.id) ?? []));
     }
 
-    // Player view: only the map(s) where the player's own visible hero stands, with hidden tokens omitted.
+    // Player view: only the map(s) where the player's own visible hero stands, with hidden tokens & marks omitted.
     const heroes = await this.db
       .select({ id: partyHeroes.id, userId: partyHeroes.userId, hidden: partyHeroes.hidden })
       .from(partyHeroes)
@@ -205,14 +252,23 @@ export class MapsService {
     );
     if (myMapIds.size === 0) return [];
 
-    const byMap = new Map<string, MapTokenDto[]>();
+    const tokensByMap = new Map<string, MapTokenDto[]>();
     for (const row of visibleTokens) {
       if (!myMapIds.has(row.mapId)) continue;
-      const list = byMap.get(row.mapId) ?? [];
+      const list = tokensByMap.get(row.mapId) ?? [];
       list.push(tokenDto(row, row.npcId ? npcViewById.get(row.npcId) : undefined));
-      byMap.set(row.mapId, list);
+      tokensByMap.set(row.mapId, list);
     }
-    return mapRows.filter((row) => myMapIds.has(row.id)).map((row) => mapDto(row, byMap.get(row.id) ?? []));
+    const marksByMap = new Map<string, MapMarkDto[]>();
+    for (const row of markRows) {
+      if (row.hidden || !myMapIds.has(row.mapId)) continue;
+      const list = marksByMap.get(row.mapId) ?? [];
+      list.push(markDto(row));
+      marksByMap.set(row.mapId, list);
+    }
+    return mapRows
+      .filter((row) => myMapIds.has(row.id))
+      .map((row) => mapDto(row, tokensByMap.get(row.id) ?? [], marksByMap.get(row.id) ?? []));
   }
 
   create(userId: string, partyId: string, input: CreateMap): Promise<PartyMapDto> {
@@ -276,11 +332,10 @@ export class MapsService {
           .where(where)
           .returning();
 
-        const existingTokens = await tx
-          .select()
-          .from(mapTokens)
-          .where(eq(mapTokens.mapId, mapId))
-          .orderBy(asc(mapTokens.createdAt));
+        const [existingTokens, existingMarks] = await Promise.all([
+          tx.select().from(mapTokens).where(eq(mapTokens.mapId, mapId)).orderBy(asc(mapTokens.createdAt)),
+          tx.select().from(mapMarks).where(eq(mapMarks.mapId, mapId)).orderBy(asc(mapMarks.createdAt)),
+        ]);
 
         // If the grid shrank, keep every token inside it.
         const { columns, rows } = mapCells(size, grid);
@@ -294,7 +349,7 @@ export class MapsService {
             tokens.push(tokenDto(t));
           }
         }
-        return mapDto(updated!, tokens);
+        return mapDto(updated!, tokens, existingMarks.map(markDto));
       },
       MAPS_EVENT,
     );
@@ -359,7 +414,29 @@ export class MapsService {
             .returning();
           copiedTokens.push(tokenDto(inserted!));
         }
-        return mapDto(copy!, copiedTokens);
+        const sourceMarks = await tx
+          .select()
+          .from(mapMarks)
+          .where(eq(mapMarks.mapId, mapId))
+          .orderBy(asc(mapMarks.createdAt));
+        const copiedMarks: MapMarkDto[] = [];
+        for (const mark of sourceMarks) {
+          const [inserted] = await tx
+            .insert(mapMarks)
+            .values({
+              mapId: copy!.id,
+              partyId,
+              kind: mark.kind,
+              x: mark.x,
+              y: mark.y,
+              data: mark.data,
+              note: mark.note,
+              hidden: mark.hidden,
+            })
+            .returning();
+          copiedMarks.push(markDto(inserted!));
+        }
+        return mapDto(copy!, copiedTokens, copiedMarks);
       },
       MAPS_EVENT,
     );
@@ -679,6 +756,148 @@ export class MapsService {
         if (removed.length === 0) throw tokenNotFound();
       },
       MAPS_EVENT,
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Marks & Pings (M3)
+  // -------------------------------------------------------------------------------------------
+
+  createMark(userId: string, partyId: string, mapId: string, input: CreateMark): Promise<MapMarkDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [map] = await tx
+          .select({ id: partyMaps.id })
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw mapNotFound();
+
+        const [stats] = await tx.select({ total: count() }).from(mapMarks).where(eq(mapMarks.mapId, mapId));
+        if ((stats?.total ?? 0) >= MAP_LIMITS.marksPerMap)
+          throw conflictError(`На карте не больше ${MAP_LIMITS.marksPerMap} пометок`);
+
+        const [row] = await tx
+          .insert(mapMarks)
+          .values({
+            mapId,
+            partyId,
+            kind: input.kind,
+            x: Math.round(input.x),
+            y: Math.round(input.y),
+            data: input.data,
+            note: input.note,
+            hidden: input.hidden,
+          })
+          .returning();
+        return markDto(row!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  updateMark(userId: string, partyId: string, markId: string, input: UpdateMark): Promise<MapMarkDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [mark] = await tx
+          .select()
+          .from(mapMarks)
+          .where(and(eq(mapMarks.id, markId), eq(mapMarks.partyId, partyId)));
+        if (!mark) throw markNotFound();
+
+        let nextData = mark.data;
+        if (input.data !== undefined) {
+          const parsed = MARK_DATA_SCHEMAS[mark.kind].safeParse(input.data);
+          if (!parsed.success) throw validationError('Некорректные данные пометки');
+          nextData = parsed.data;
+        }
+
+        const [updated] = await tx
+          .update(mapMarks)
+          .set({
+            x: input.x !== undefined ? Math.round(input.x) : mark.x,
+            y: input.y !== undefined ? Math.round(input.y) : mark.y,
+            data: nextData,
+            note: input.note,
+            hidden: input.hidden,
+          })
+          .where(eq(mapMarks.id, markId))
+          .returning();
+        return markDto(updated!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  removeMark(userId: string, partyId: string, markId: string): Promise<void> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const removed = await tx
+          .delete(mapMarks)
+          .where(and(eq(mapMarks.id, markId), eq(mapMarks.partyId, partyId)))
+          .returning({ id: mapMarks.id });
+        if (removed.length === 0) throw markNotFound();
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  /** Ephemeral "look here" ping on a map; players may ping only the map their hero stands on. */
+  async ping(userId: string, partyId: string, mapId: string, input: PingMap): Promise<void> {
+    const [seat] = await this.db
+      .select({ role: partyMembers.role, sessionStartedAt: parties.sessionStartedAt, displayName: users.displayName })
+      .from(partyMembers)
+      .innerJoin(parties, eq(parties.id, partyMembers.partyId))
+      .innerJoin(users, eq(users.id, partyMembers.userId))
+      .where(and(eq(partyMembers.partyId, partyId), eq(partyMembers.userId, userId)));
+    if (!seat) throw partyNotFound();
+    if (seat.role !== 'master' && !seat.sessionStartedAt) throw forbidden('Сессия не идёт');
+
+    const [map] = await this.db
+      .select({ id: partyMaps.id })
+      .from(partyMaps)
+      .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+    if (!map) throw mapNotFound();
+
+    if (seat.role !== 'master') {
+      const [heroOnMap] = await this.db
+        .select({ id: mapTokens.id })
+        .from(mapTokens)
+        .innerJoin(partyHeroes, eq(partyHeroes.id, mapTokens.heroId))
+        .where(
+          and(
+            eq(mapTokens.mapId, mapId),
+            eq(mapTokens.kind, 'hero'),
+            eq(mapTokens.hidden, false),
+            eq(partyHeroes.userId, userId),
+            eq(partyHeroes.hidden, false),
+          ),
+        );
+      if (!heroOnMap) throw forbidden('Вы не на этой карте');
+    }
+
+    const members = await this.db
+      .select({ userId: partyMembers.userId })
+      .from(partyMembers)
+      .where(eq(partyMembers.partyId, partyId));
+    this.access.publish(
+      members.map((m) => m.userId),
+      {
+        type: 'map.ping',
+        partyId,
+        mapId,
+        x: Math.round(input.x),
+        y: Math.round(input.y),
+        by: seat.role === 'master' ? 'Мастер' : seat.displayName,
+      },
     );
   }
 }

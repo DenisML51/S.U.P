@@ -13,7 +13,7 @@ import {
 import { api, assetUrl } from '../../data/api/client';
 import { useNavStore } from '../../store/useNavStore';
 import { useParty } from '../../store/usePartyStore';
-import { reportMapError, useMapStore, usePartyMaps } from '../../store/useMapStore';
+import { reportMapError, useMapPings, useMapStore, usePartyMaps } from '../../store/useMapStore';
 import { useSessionStore } from '../../store/useSessionStore';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { GameIcon } from '../../ui/GameIcon';
@@ -23,10 +23,12 @@ import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
 import { NpcDialog } from '../party/NpcDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
-import { MapBoard } from './MapBoard';
+import { MapBoard, type BoardMarkTool } from './MapBoard';
+import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
 import { MapRosterPanel } from './MapRosterPanel';
 import { MapShelf } from './MapShelf';
 import { TokenInspector } from './TokenInspector';
+import { toBoardMark } from './markView';
 import { shelfSummary, toBoardToken, type RosterDragPayload } from './tokenView';
 
 /** Edits of the grid are sent once the hand rests, not on every keystroke. */
@@ -100,11 +102,12 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
 }) => {
   const maps = usePartyMaps(party.id);
   const failed = useMapStore((s) => s.failed[party.id]);
+  const undoDepth = useMapStore((s) => s.undoDepth[party.id] ?? 0);
   const userId = useSessionStore((s) => s.user?.id);
   const store = useMapStore.getState();
 
   const [openId, setOpenId] = useState<string | null>(null);
-  const [panelTab, setPanelTab] = useState<'tokens' | 'map'>('tokens');
+  const [panelTab, setPanelTab] = useState<'tokens' | 'marks' | 'map'>('tokens');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectBox, setSelectBox] = useState(false);
   const [dropMapId, setDropMapId] = useState<string | null>(null);
@@ -112,12 +115,33 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
   const [title, setTitle] = useState<{ map: PartyMapDto; nonce: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [npcDialog, setNpcDialog] = useState<{ disposition: NpcDisposition } | null>(null);
+  const [activeMarkToolId, setActiveMarkToolId] = useState<string | null>(null);
+  const [markDraft, setMarkDraft] = useState<MarkToolDraft>(DEFAULT_MARK_DRAFT);
+  const [selectedMarkId, setSelectedMarkId] = useState<string | null>(null);
   const newFile = useRef<HTMLInputElement>(null);
 
   const open = maps?.find((m) => m.id === openId) ?? maps?.[0] ?? null;
 
   // Clear selection when switching maps.
-  useEffect(() => setSelectedIds([]), [open?.id]);
+  useEffect(() => {
+    setSelectedIds([]);
+    setSelectedMarkId(null);
+  }, [open?.id]);
+
+  // Master Ctrl+Z undo (~50 steps).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable]')) return;
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === 'KeyZ') {
+        event.preventDefault();
+        void store.undo(party.id);
+      }
+      if (event.key === 'Escape' && activeMarkToolId) setActiveMarkToolId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeMarkToolId, party.id, store]);
 
   const addMap = async (file: File) => {
     if ((maps?.length ?? 0) >= MAP_LIMITS.perParty) {
@@ -198,6 +222,20 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     () => (open ? open.tokens.filter((t) => selectedIds.includes(t.id)) : []),
     [open, selectedIds],
   );
+  const selectedMark = useMemo(
+    () => (open && selectedMarkId ? (open.marks.find((m) => m.id === selectedMarkId) ?? null) : null),
+    [open, selectedMarkId],
+  );
+
+  const activeMarkTool: BoardMarkTool | null = activeMarkToolId
+    ? {
+        kind: markDraft.kind,
+        shape: markDraft.shape,
+        color: markDraft.color,
+        strokeWidth: markDraft.strokeWidth,
+        opacity: markDraft.opacity,
+      }
+    : null;
 
   return (
     <SettingScope setting={party.setting} className="flex h-screen flex-col overflow-hidden bg-bg">
@@ -207,12 +245,20 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         </Button>
         <h1 className="ui-display truncate text-lg">Карты · {party.name}</h1>
         <span className="flex-1" />
+        {undoDepth > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => void store.undo(party.id)} title="Отменить (Ctrl+Z)">
+            Отменить ({undoDepth})
+          </Button>
+        )}
         {open && (
           <>
             <Button
               size="sm"
               variant={selectBox ? 'primary' : 'ghost'}
-              onClick={() => setSelectBox((v) => !v)}
+              onClick={() => {
+                setActiveMarkToolId(null);
+                setSelectBox((v) => !v);
+              }}
               title="Выделение группы фишек рамкой (также Ctrl+перетаскивание и Shift+клик)"
             >
               Рамка{selectedIds.length > 1 ? ` (${selectedIds.length})` : ''}
@@ -275,14 +321,71 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             onDragOverMap={setDropMapId}
             onTransfer={(ids, targetId) => void onTransfer(ids, targetId)}
             onDropItem={onDropItem}
+            markTool={activeMarkTool}
+            selectedMarkId={selectedMarkId}
+            onMarkClick={(mark) => {
+              setSelectedMarkId(mark.id);
+              setPanelTab('marks');
+            }}
+            onPlaceMarkAt={async (at) => {
+              const created =
+                markDraft.kind === 'icon'
+                  ? await store.createMark(party.id, open!.id, {
+                      kind: 'icon',
+                      x: at.x,
+                      y: at.y,
+                      data: { icon: markDraft.icon, color: markDraft.color, size: markDraft.size },
+                      hidden: markDraft.hidden,
+                    })
+                  : await store.createMark(party.id, open!.id, {
+                      kind: 'label',
+                      x: at.x,
+                      y: at.y,
+                      data: { text: markDraft.label.trim() || 'Пометка', color: markDraft.color, size: markDraft.size },
+                      hidden: markDraft.hidden,
+                    });
+              if (created) setSelectedMarkId(created.id);
+            }}
+            onDrawComplete={async (points) => {
+              const first = points[0]!;
+              const created = await store.createMark(party.id, open!.id, {
+                kind: 'drawing',
+                x: first.x,
+                y: first.y,
+                data: { points, color: markDraft.color, strokeWidth: markDraft.strokeWidth },
+                hidden: markDraft.hidden,
+              });
+              if (created) setSelectedMarkId(created.id);
+            }}
+            onShapeComplete={async (shape) => {
+              const created = await store.createMark(party.id, open!.id, {
+                kind: 'shape',
+                x: shape.x,
+                y: shape.y,
+                data: {
+                  shape: shape.shape,
+                  dx: shape.dx,
+                  dy: shape.dy,
+                  color: markDraft.color,
+                  opacity: markDraft.opacity,
+                  strokeWidth: markDraft.strokeWidth,
+                },
+                hidden: markDraft.hidden,
+              });
+              if (created) setSelectedMarkId(created.id);
+            }}
           />
           <aside className="ui-scroll flex w-[21rem] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line/70 bg-surface/90 px-4 py-4">
             <Tabs
               label="Панель карты"
               value={panelTab}
-              onChange={(v) => setPanelTab(v as 'tokens' | 'map')}
+              onChange={(v) => {
+                setPanelTab(v as 'tokens' | 'marks' | 'map');
+                if (v !== 'marks') setActiveMarkToolId(null);
+              }}
               items={[
                 { id: 'tokens', label: 'Фишки' },
+                { id: 'marks', label: 'Пометки' },
                 { id: 'map', label: 'Карта' },
               ]}
             />
@@ -320,6 +423,21 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   onCreateNpc={(disposition) => setNpcDialog({ disposition })}
                 />
               </div>
+            ) : panelTab === 'marks' ? (
+              <MapMarksPanel
+                partyId={party.id}
+                marks={open!.marks}
+                activeToolId={activeMarkToolId}
+                draft={markDraft}
+                selectedMark={selectedMark}
+                onSelectTool={(toolId, next) => {
+                  setSelectBox(false);
+                  setActiveMarkToolId(toolId);
+                  if (next) setMarkDraft((d) => ({ ...d, ...next }));
+                }}
+                onDraftChange={(patch) => setMarkDraft((d) => ({ ...d, ...patch }))}
+                onSelectMark={setSelectedMarkId}
+              />
             ) : (
               <MapSettings
                 key={`settings-${open!.id}`}
@@ -406,6 +524,12 @@ const MapCanvas: React.FC<{
   onDragOverMap: (mapId: string | null) => void;
   onTransfer: (tokenIds: string[], mapId: string) => void;
   onDropItem: (payload: string, cell: MapCell) => void;
+  markTool: BoardMarkTool | null;
+  selectedMarkId: string | null;
+  onMarkClick: (mark: { id: string }) => void;
+  onPlaceMarkAt: (at: { x: number; y: number }) => void;
+  onDrawComplete: (points: { x: number; y: number }[]) => void;
+  onShapeComplete: (shape: { shape: 'circle' | 'cone' | 'line' | 'square'; x: number; y: number; dx: number; dy: number }) => void;
 }> = ({
   party,
   map,
@@ -417,6 +541,12 @@ const MapCanvas: React.FC<{
   onDragOverMap,
   onTransfer,
   onDropItem,
+  markTool,
+  selectedMarkId,
+  onMarkClick,
+  onPlaceMarkAt,
+  onDrawComplete,
+  onShapeComplete,
 }) => {
   const draft = useGridDraft((s) => s.drafts[map.id]);
   const picking = useGridDraft((s) => s.picking === map.id);
@@ -426,9 +556,14 @@ const MapCanvas: React.FC<{
   const setDraft = useGridDraft((s) => s.setDraft);
   const update = useMapStore((s) => s.update);
   const moveToken = useMapStore((s) => s.moveToken);
+  const updateMark = useMapStore((s) => s.updateMark);
+  const ping = useMapStore((s) => s.ping);
+  const pings = useMapPings(map.id);
   const grid = draft ?? map.grid;
   const entry = map.entry;
   const alignTimer = useRef<number | undefined>(undefined);
+
+  const marks = useMemo(() => map.marks.map(toBoardMark), [map.marks]);
 
   const onAlignChange = useCallback(
     (patch: Partial<MapGrid>) => {
@@ -487,15 +622,25 @@ const MapCanvas: React.FC<{
           )
         }
         tokens={tokens}
+        marks={marks}
+        pings={pings}
         viewer="master"
         selectedIds={selectedIds}
         onSelectionChange={onSelectionChange}
         selectBox={selectBox}
         focus={focus}
-        onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path)}
+        onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path, true)}
         onTransfer={onTransfer}
         onDragOverMap={onDragOverMap}
         onDropItem={onDropItem}
+        onPing={(at) => void ping(party.id, map.id, at)}
+        markTool={markTool}
+        selectedMarkId={selectedMarkId}
+        onMarkClick={onMarkClick}
+        onMoveMark={(markId, to) => void updateMark(party.id, markId, to)}
+        onPlaceMarkAt={onPlaceMarkAt}
+        onDrawComplete={onDrawComplete}
+        onShapeComplete={onShapeComplete}
         alignGrid={aligning ? { onChange: onAlignChange, onDone: onAlignDone } : null}
         onCellClick={
           picking
