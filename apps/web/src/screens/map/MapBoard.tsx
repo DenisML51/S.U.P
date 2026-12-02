@@ -980,7 +980,7 @@ export const MapBoard: React.FC<{
                 dragging={isDragged}
                 carried={isDragged && !!dragged?.overMap}
                 className={
-                  [movable && 'ui-token--movable', highlightedIds.includes(id) && 'ui-token--hit'].filter(Boolean).join(' ') || undefined
+                  [movable && 'ui-map-token--movable', highlightedIds.includes(id) && 'ui-map-token--hit'].filter(Boolean).join(' ') || undefined
                 }
                 style={{ transform: `translate(${left * camera.zoom}px, ${top * camera.zoom}px)` }}
                 onPointerDown={onTokenDown(token)}

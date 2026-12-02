@@ -106,7 +106,7 @@
   translate: -50% -50%;
   pointer-events: none;
 }
-.ui-token[data-carried] { opacity: 0; }
+.ui-map-token[data-carried] { opacity: 0; }
 
 .ui-board__zoom {
   position: absolute;
@@ -181,7 +181,7 @@
  * A disc with the portrait, a ring in the colour of its side, the hit point ring for the master,
  * condition pips on its shoulder and the name on a plate below. Sizes follow the token's side
  * (`--token-size`), so a 2 × 2 ogre wears the same frame, only larger. */
-.ui-token {
+.ui-map-token {
   --side: rgb(var(--c-frame-bright));
   --pad: 0px;
   --ring-w: clamp(1.5px, calc(var(--token-size) * 0.03), 3px);
@@ -190,22 +190,22 @@
   top: 0;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.ui-token[data-side='hero'] { --side: rgb(var(--c-frame-bright)); }
-.ui-token[data-side='ally'] { --side: rgb(var(--c-success)); }
-.ui-token[data-side='enemy'] { --side: rgb(var(--c-danger)); }
-.ui-token[data-side='prop'] { --side: rgb(var(--c-ink-faint)); }
-.ui-token--movable { cursor: grab; }
-.ui-token[data-dragging] {
+.ui-map-token[data-side='hero'] { --side: rgb(var(--c-frame-bright)); }
+.ui-map-token[data-side='ally'] { --side: rgb(var(--c-success)); }
+.ui-map-token[data-side='enemy'] { --side: rgb(var(--c-danger)); }
+.ui-map-token[data-side='prop'] { --side: rgb(var(--c-ink-faint)); }
+.ui-map-token--movable { cursor: grab; }
+.ui-map-token[data-dragging] {
   z-index: 5;
   transition: none;
   cursor: grabbing;
   filter: drop-shadow(0 14px 16px rgb(0 0 0 / 0.75));
 }
-.ui-token[data-dragging] .ui-token__disc,
-.ui-token[data-dragging] .ui-token__ring { scale: 1.06; }
-.ui-token[data-current] { z-index: 2; }
+.ui-map-token[data-dragging] .ui-map-token__disc,
+.ui-map-token[data-dragging] .ui-map-token__ring { scale: 1.06; }
+.ui-map-token[data-current] { z-index: 2; }
 
-.ui-token__disc {
+.ui-map-token__disc {
   position: absolute;
   inset: var(--pad);
   display: grid;
@@ -218,28 +218,28 @@
     0 2px 8px rgb(0 0 0 / 0.55);
   transition: scale 0.2s, filter 0.3s;
 }
-.ui-token__img {
+.ui-map-token__img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   pointer-events: none;
 }
-.ui-token__icon { width: 64%; height: 64%; color: rgb(var(--c-ink-muted)); }
-.ui-token__icon svg,
-.ui-token__down svg,
-.ui-token__condition svg,
-.ui-token__secret svg { width: 100%; height: 100%; }
-.ui-token[data-side='enemy'] .ui-token__icon { color: rgb(var(--c-danger) / 0.9); }
-.ui-token[data-side='ally'] .ui-token__icon { color: rgb(var(--c-success) / 0.95); }
-.ui-token[data-side='hero'] .ui-token__icon { color: rgb(var(--c-frame-bright)); }
-.ui-token__initials {
+.ui-map-token__icon { width: 64%; height: 64%; color: rgb(var(--c-ink-muted)); }
+.ui-map-token__icon svg,
+.ui-map-token__down svg,
+.ui-map-token__condition svg,
+.ui-map-token__secret svg { width: 100%; height: 100%; }
+.ui-map-token[data-side='enemy'] .ui-map-token__icon { color: rgb(var(--c-danger) / 0.9); }
+.ui-map-token[data-side='ally'] .ui-map-token__icon { color: rgb(var(--c-success) / 0.95); }
+.ui-map-token[data-side='hero'] .ui-map-token__icon { color: rgb(var(--c-frame-bright)); }
+.ui-map-token__initials {
   font-family: var(--font-display);
   font-size: calc(var(--token-size) * 0.3);
   color: rgb(var(--c-ink));
 }
 
 /* The themed border appears only when the token is clicked/selected or carried; art fills the cell. */
-.ui-token__ring {
+.ui-map-token__ring {
   position: absolute;
   inset: var(--pad);
   border-radius: 50%;
@@ -251,12 +251,12 @@
     0 4px 10px rgb(0 0 0 / 0.6);
   transition: opacity 0.18s, scale 0.2s, box-shadow 0.3s;
 }
-.ui-token[data-selected] .ui-token__ring,
-.ui-token[data-dragging] .ui-token__ring {
+.ui-map-token[data-selected] .ui-map-token__ring,
+.ui-map-token[data-dragging] .ui-map-token__ring {
   opacity: 1;
 }
 
-.ui-token__hp {
+.ui-map-token__hp {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -264,13 +264,13 @@
   overflow: visible;
   pointer-events: none;
 }
-.ui-token__hp-track { fill: none; stroke: rgb(0 0 0 / 0.5); stroke-width: 2.6; }
-.ui-token__hp-fill { fill: none; stroke: rgb(var(--c-success)); stroke-width: 2.6; stroke-linecap: round; transition: stroke-dasharray 0.4s; }
-.ui-token__hp[data-tone='mid'] .ui-token__hp-fill { stroke: rgb(var(--c-warning)); }
-.ui-token__hp[data-tone='low'] .ui-token__hp-fill { stroke: rgb(var(--c-danger)); }
+.ui-map-token__hp-track { fill: none; stroke: rgb(0 0 0 / 0.5); stroke-width: 2.6; }
+.ui-map-token__hp-fill { fill: none; stroke: rgb(var(--c-success)); stroke-width: 2.6; stroke-linecap: round; transition: stroke-dasharray 0.4s; }
+.ui-map-token__hp[data-tone='mid'] .ui-map-token__hp-fill { stroke: rgb(var(--c-warning)); }
+.ui-map-token__hp[data-tone='low'] .ui-map-token__hp-fill { stroke: rgb(var(--c-danger)); }
 
 /* The current turn: a light under the token, breathing. */
-.ui-token__halo {
+.ui-map-token__halo {
   position: absolute;
   inset: -22%;
   border-radius: 50%;
@@ -279,26 +279,26 @@
   background: radial-gradient(closest-side, rgb(var(--c-accent) / 0.55), rgb(var(--c-accent) / 0.18) 60%, transparent);
   transition: opacity 0.4s;
 }
-.ui-token[data-current] .ui-token__halo { opacity: 1; animation: ui-token-breathe 2.4s ease-in-out infinite; }
+.ui-map-token[data-current] .ui-map-token__halo { opacity: 1; animation: ui-token-breathe 2.4s ease-in-out infinite; }
 @keyframes ui-token-breathe {
   50% { transform: scale(1.08); opacity: 0.7; }
 }
 
-.ui-token[data-down] .ui-token__img,
-.ui-token[data-down] .ui-token__icon,
-.ui-token[data-down] .ui-token__initials { filter: grayscale(1) brightness(0.4); }
-.ui-token__down {
+.ui-map-token[data-down] .ui-map-token__img,
+.ui-map-token[data-down] .ui-map-token__icon,
+.ui-map-token[data-down] .ui-map-token__initials { filter: grayscale(1) brightness(0.4); }
+.ui-map-token__down {
   position: absolute;
   inset: 20%;
   color: rgb(var(--c-ink) / 0.92);
   filter: drop-shadow(0 0 6px rgb(var(--c-danger)));
 }
 
-.ui-token[data-hidden] { opacity: 0.55; }
-.ui-token[data-hidden] .ui-token__disc { outline: 1.5px dashed rgb(var(--c-ink) / 0.65); outline-offset: 1px; }
-.ui-token[data-selected] .ui-token__ring { outline: 1.5px solid rgb(var(--c-ink) / 0.9); outline-offset: 1px; }
+.ui-map-token[data-hidden] { opacity: 0.55; }
+.ui-map-token[data-hidden] .ui-map-token__disc { outline: 1.5px dashed rgb(var(--c-ink) / 0.65); outline-offset: 1px; }
+.ui-map-token[data-selected] .ui-map-token__ring { outline: 1.5px solid rgb(var(--c-ink) / 0.9); outline-offset: 1px; }
 
-.ui-token__conditions {
+.ui-map-token__conditions {
   position: absolute;
   top: 0;
   right: -6%;
@@ -306,7 +306,7 @@
   flex-direction: column;
   gap: 1.5px;
 }
-.ui-token__condition {
+.ui-map-token__condition {
   display: grid;
   place-items: center;
   width: clamp(12px, calc(var(--token-size) * 0.22), 20px);
@@ -318,8 +318,8 @@
   border: 1px solid rgb(var(--c-frame) / 0.7);
   font-size: 8px;
 }
-.ui-token__copy,
-.ui-token__secret {
+.ui-map-token__copy,
+.ui-map-token__secret {
   position: absolute;
   display: grid;
   place-items: center;
@@ -333,10 +333,10 @@
   background: rgb(var(--c-bg-deep) / 0.95);
   border: 1px solid var(--side);
 }
-.ui-token__copy { left: -6%; bottom: 0; }
-.ui-token__secret { left: -8%; top: -6%; padding: 2px; border-color: rgb(var(--c-ink) / 0.6); }
+.ui-map-token__copy { left: -6%; bottom: 0; }
+.ui-map-token__secret { left: -8%; top: -6%; padding: 2px; border-color: rgb(var(--c-ink) / 0.6); }
 
-.ui-token__name {
+.ui-map-token__name {
   position: absolute;
   top: calc(100% - var(--pad) * 0.5);
   left: 50%;
@@ -351,11 +351,11 @@
   pointer-events: none;
   transition: opacity 0.2s;
 }
-.ui-token[data-label='hover'] .ui-token__name,
-.ui-token[data-side='prop'] .ui-token__name { opacity: 0; }
-.ui-token:hover .ui-token__name,
-.ui-token[data-selected] .ui-token__name,
-.ui-token[data-dragging] .ui-token__name { opacity: 1; }
+.ui-map-token[data-label='hover'] .ui-map-token__name,
+.ui-map-token[data-side='prop'] .ui-map-token__name { opacity: 0; }
+.ui-map-token:hover .ui-map-token__name,
+.ui-map-token[data-selected] .ui-map-token__name,
+.ui-map-token[data-dragging] .ui-map-token__name { opacity: 1; }
 
 /* ---------------------------------------------------------------- Marks and pings */
 .ui-mark {
@@ -549,8 +549,8 @@
 .ui-token-sheet__name { font-family: var(--font-display); color: rgb(var(--c-frame-bright)); text-transform: var(--title-transform); letter-spacing: var(--display-tracking); }
 .ui-token-sheet__row { display: flex; flex-wrap: wrap; gap: 2.2rem 0.9rem; align-items: flex-end; }
 .ui-token-sheet__cell { position: relative; display: flex; justify-content: center; height: 56px; }
-.ui-token-sheet__cell > .ui-token { left: 50%; translate: -50% 0; }
-.ui-token-sheet__cell:has(.ui-token[style*='112px']) { height: 112px; }
+.ui-token-sheet__cell > .ui-map-token { left: 50%; translate: -50% 0; }
+.ui-token-sheet__cell:has(.ui-map-token[style*='112px']) { height: 112px; }
 
 /* ---------------------------------------------------------------- Title of a place */
 .ui-loctitle {
@@ -804,13 +804,13 @@
   .ui-loctitle__letter,
   .ui-loctitle__title,
   .ui-loctitle__specks b { animation: none !important; }
-  .ui-token[data-current] .ui-token__halo { animation: none; }
+  .ui-map-token[data-current] .ui-map-token__halo { animation: none; }
 }
 
 /* ---------------------------------------------------------------- Tokens: each world
  * The Lands Between: a gilt hairline over smoke, the side's colour a thin inner line; the current
  * turn kindles like a site of grace; the name plate fades out at its ends. */
-[data-setting='elden-ring'] .ui-token__ring {
+[data-setting='elden-ring'] .ui-map-token__ring {
   box-shadow:
     inset 0 0 0 1.5px rgb(var(--c-frame-bright) / 0.9),
     inset 0 0 0 calc(var(--ring-w) + 1px) rgb(0 0 0 / 0.55),
@@ -819,11 +819,11 @@
     0 0 14px -4px rgb(var(--c-grace) / 0.35),
     0 6px 12px rgb(0 0 0 / 0.7);
 }
-[data-setting='elden-ring'] .ui-token__halo {
+[data-setting='elden-ring'] .ui-map-token__halo {
   background:
     radial-gradient(closest-side, rgb(255 236 180 / 0.6), rgb(var(--c-grace) / 0.28) 45%, transparent 75%);
 }
-[data-setting='elden-ring'] .ui-token__name {
+[data-setting='elden-ring'] .ui-map-token__name {
   padding: 2px 1.6em;
   font-family: 'Cinzel', 'Forum', serif;
   letter-spacing: 0.1em;
@@ -832,12 +832,12 @@
   background: linear-gradient(90deg, transparent, rgb(0 0 0 / 0.8) 22% 78%, transparent);
   text-shadow: 0 0 8px rgb(var(--c-grace) / 0.35);
 }
-[data-setting='elden-ring'] .ui-token__condition { border-color: rgb(var(--c-frame) / 0.9); color: rgb(var(--c-frame-bright)); }
+[data-setting='elden-ring'] .ui-map-token__condition { border-color: rgb(var(--c-frame) / 0.9); color: rgb(var(--c-frame-bright)); }
 
 /* The storybook: ivory and gilt rings round sea-green glass, the villain's wine for enemies; the
    current turn carries the quest sparkle over the head; the name on a round glass pill. */
-[data-setting='fable'] .ui-token[data-side='enemy'] { --side: rgb(var(--c-wine, var(--c-danger))); }
-[data-setting='fable'] .ui-token__ring {
+[data-setting='fable'] .ui-map-token[data-side='enemy'] { --side: rgb(var(--c-wine, var(--c-danger))); }
+[data-setting='fable'] .ui-map-token__ring {
   box-shadow:
     inset 0 0 0 2px rgb(255 244 214 / 0.95),
     inset 0 0 0 3.5px rgb(var(--c-bg-deep) / 0.8),
@@ -845,7 +845,7 @@
     0 0 0 1px rgb(var(--c-frame-bright) / 0.55),
     0 5px 12px rgb(0 0 0 / 0.6);
 }
-[data-setting='fable'] .ui-token[data-current]::after {
+[data-setting='fable'] .ui-map-token[data-current]::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -858,8 +858,8 @@
   filter: drop-shadow(0 0 5px rgb(var(--c-frame-bright)));
   animation: ui-loc-sparkle 2.4s ease-in-out infinite;
 }
-[data-setting='fable'] .ui-token__halo { background: radial-gradient(closest-side, rgb(var(--c-frame-bright) / 0.45), rgb(140 210 200 / 0.18) 60%, transparent); }
-[data-setting='fable'] .ui-token__name {
+[data-setting='fable'] .ui-map-token__halo { background: radial-gradient(closest-side, rgb(var(--c-frame-bright) / 0.45), rgb(140 210 200 / 0.18) 60%, transparent); }
+[data-setting='fable'] .ui-map-token__name {
   border-radius: 999px;
   font-family: 'Alegreya SC', serif;
   letter-spacing: 0.04em;
@@ -870,11 +870,11 @@
 
 /* The terminal: a segmented ring in signal blue (alarm orange for hostiles), a reticle turning
    round the current turn, the name on a data plate edged with the side's colour. */
-[data-setting='sci-fi'] .ui-token[data-side='hero'] { --side: rgb(var(--c-accent)); }
-[data-setting='sci-fi'] .ui-token__ring {
+[data-setting='sci-fi'] .ui-map-token[data-side='hero'] { --side: rgb(var(--c-accent)); }
+[data-setting='sci-fi'] .ui-map-token__ring {
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.7), 0 4px 10px rgb(0 0 0 / 0.6);
 }
-[data-setting='sci-fi'] .ui-token__ring::before {
+[data-setting='sci-fi'] .ui-map-token__ring::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -883,15 +883,15 @@
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring-w)), #000 calc(100% - var(--ring-w) + 0.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring-w)), #000 calc(100% - var(--ring-w) + 0.5px));
 }
-[data-setting='sci-fi'] .ui-token__halo {
+[data-setting='sci-fi'] .ui-map-token__halo {
   inset: -14%;
   background: conic-gradient(rgb(var(--c-accent)) 0 30deg, transparent 30deg 90deg, rgb(var(--c-accent)) 90deg 120deg, transparent 120deg 180deg, rgb(var(--c-accent)) 180deg 210deg, transparent 210deg 270deg, rgb(var(--c-accent)) 270deg 300deg, transparent 300deg);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
 }
-[data-setting='sci-fi'] .ui-token[data-current] .ui-token__halo { animation: ui-token-spin 6s linear infinite; }
+[data-setting='sci-fi'] .ui-map-token[data-current] .ui-map-token__halo { animation: ui-token-spin 6s linear infinite; }
 @keyframes ui-token-spin { to { transform: rotate(1turn); } }
-[data-setting='sci-fi'] .ui-token__name {
+[data-setting='sci-fi'] .ui-map-token__name {
   font-family: 'Tektur', sans-serif;
   font-size: calc(8px + var(--token-size) * 0.065);
   letter-spacing: 0.08em;
@@ -900,19 +900,19 @@
   border-left: 2px solid var(--side);
   background: rgb(var(--c-bg-deep) / 0.9);
 }
-[data-setting='sci-fi'] .ui-token__condition,
-[data-setting='sci-fi'] .ui-token__copy { border-radius: 2px; }
+[data-setting='sci-fi'] .ui-map-token__condition,
+[data-setting='sci-fi'] .ui-map-token__copy { border-radius: 2px; }
 
 /* Arkham: a brass bezel like a cameo's or a pocket watch's, the side a thin inlay inside it; the
    current turn in the banker's lamp light; the name typed on a railway ticket. */
-[data-setting='lovecraft'] .ui-token__ring {
+[data-setting='lovecraft'] .ui-map-token__ring {
   box-shadow:
     inset 0 0 0 1px rgb(40 30 16),
     inset 0 0 0 calc(var(--ring-w) + 2px) var(--side),
     0 0 0 1px rgb(0 0 0 / 0.8),
     0 5px 12px rgb(0 0 0 / 0.7);
 }
-[data-setting='lovecraft'] .ui-token__ring::before {
+[data-setting='lovecraft'] .ui-map-token__ring::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -921,15 +921,15 @@
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring-w)), #000 calc(100% - var(--ring-w) + 0.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - var(--ring-w)), #000 calc(100% - var(--ring-w) + 0.5px));
 }
-[data-setting='lovecraft'] .ui-token__halo { background: radial-gradient(closest-side, rgb(255 210 140 / 0.42), rgb(255 190 110 / 0.14) 55%, transparent); }
-[data-setting='lovecraft'] .ui-token[data-current] .ui-token__halo { animation: ui-token-lamp 3.2s ease-in-out infinite; }
+[data-setting='lovecraft'] .ui-map-token__halo { background: radial-gradient(closest-side, rgb(255 210 140 / 0.42), rgb(255 190 110 / 0.14) 55%, transparent); }
+[data-setting='lovecraft'] .ui-map-token[data-current] .ui-map-token__halo { animation: ui-token-lamp 3.2s ease-in-out infinite; }
 @keyframes ui-token-lamp {
   0%, 100% { opacity: 1; }
   40% { opacity: 0.82; }
   45% { opacity: 0.95; }
   70% { opacity: 0.75; }
 }
-[data-setting='lovecraft'] .ui-token__name {
+[data-setting='lovecraft'] .ui-map-token__name {
   rotate: -1.5deg;
   border-radius: 1px;
   font-family: var(--font-typed, 'PT Mono', monospace);
@@ -1073,14 +1073,14 @@
   pointer-events: none;
   z-index: 4;
 }
-.ui-board__tokens > .ui-token,
+.ui-board__tokens > .ui-map-token,
 .ui-board__tokens > .ui-caliper {
   pointer-events: auto;
 }
-.ui-board[data-zooming] .ui-token {
+.ui-board[data-zooming] .ui-map-token {
   transition: none;
 }
-.ui-board[data-aligning] .ui-board__tokens > .ui-token {
+.ui-board[data-aligning] .ui-board__tokens > .ui-map-token {
   opacity: 0.4;
   pointer-events: none;
 }
@@ -1138,7 +1138,7 @@
   stroke-dasharray: 8 6;
 }
 
-.ui-token--hit .ui-token__disc {
+.ui-map-token--hit .ui-map-token__disc {
   box-shadow:
     0 0 0 2.5px rgb(var(--c-danger)),
     0 0 16px rgb(var(--c-danger) / 0.75);

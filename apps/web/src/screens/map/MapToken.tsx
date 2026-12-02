@@ -64,7 +64,7 @@ const RING = 2 * Math.PI * 48.5;
  * A round token on the map: a portrait in the setting's frame, edged in the colour of its side.
  * Its size is set in cells; the board places it (the token knows nothing of coordinates). Every
  * look — the frame, the light of the current turn, the plate with the name — is the setting's CSS
- * (`.ui-token` in `map.css`), so the same token wears each world.
+ * (`.ui-map-token` in `map.css`), so the same token wears each world.
  */
 export const MapToken: React.FC<MapTokenProps> = ({
   name,
@@ -93,9 +93,10 @@ export const MapToken: React.FC<MapTokenProps> = ({
   const showHp = viewer === 'master' && hp && side !== 'prop' && hp.max > 0;
   const hpShare = showHp ? Math.max(0, Math.min(1, hp.current / hp.max)) : 0;
   const hpTone = hpShare > 0.5 ? 'high' : hpShare > 0.25 ? 'mid' : 'low';
+  const showName = !(viewer === 'player' && side === 'enemy');
   return (
     <div
-      className={cx('ui-token', className)}
+      className={cx('ui-map-token', className)}
       data-side={side}
       data-current={current ? '' : undefined}
       data-down={down ? '' : undefined}
@@ -106,13 +107,13 @@ export const MapToken: React.FC<MapTokenProps> = ({
       data-label={label}
       style={{ width: side_px, height: side_px, '--token-size': `${side_px}px`, ...style } as React.CSSProperties}
       onPointerDown={onPointerDown}
-      aria-label={name}
+      aria-label={showName ? name : 'Враг'}
     >
-      <span className="ui-token__halo" aria-hidden />
-      <span className="ui-token__disc">
+      <span className="ui-map-token__halo" aria-hidden />
+      <span className="ui-map-token__disc">
         {image ? (
           <img
-            className="ui-token__img"
+            className="ui-map-token__img"
             src={image}
             alt=""
             draggable={false}
@@ -125,24 +126,24 @@ export const MapToken: React.FC<MapTokenProps> = ({
             }
           />
         ) : icon ? (
-          <span className="ui-token__icon">
+          <span className="ui-map-token__icon">
             <GameIcon name={icon} kind="item" />
           </span>
         ) : (
-          <span className="ui-token__initials">{initials(name)}</span>
+          <span className="ui-map-token__initials">{initials(name)}</span>
         )}
         {down && (
-          <span className="ui-token__down" aria-hidden>
+          <span className="ui-map-token__down" aria-hidden>
             <GameIcon name="death-skull" kind="item" />
           </span>
         )}
       </span>
-      <span className="ui-token__ring" aria-hidden />
+      <span className="ui-map-token__ring" aria-hidden />
       {showHp && (
-        <svg className="ui-token__hp" data-tone={hpTone} viewBox="0 0 100 100" aria-hidden>
-          <circle className="ui-token__hp-track" cx="50" cy="50" r="48.5" />
+        <svg className="ui-map-token__hp" data-tone={hpTone} viewBox="0 0 100 100" aria-hidden>
+          <circle className="ui-map-token__hp-track" cx="50" cy="50" r="48.5" />
           <circle
-            className="ui-token__hp-fill"
+            className="ui-map-token__hp-fill"
             cx="50"
             cy="50"
             r="48.5"
@@ -152,22 +153,22 @@ export const MapToken: React.FC<MapTokenProps> = ({
         </svg>
       )}
       {conditions.length > 0 && (
-        <span className="ui-token__conditions">
+        <span className="ui-map-token__conditions">
           {conditions.slice(0, 4).map((c) => (
-            <span key={c.id} className="ui-token__condition" title={c.name}>
+            <span key={c.id} className="ui-map-token__condition" title={c.name}>
               <GameIcon name={c.icon} kind="item" />
             </span>
           ))}
-          {conditions.length > 4 && <span className="ui-token__condition ui-token__condition--more">+{conditions.length - 4}</span>}
+          {conditions.length > 4 && <span className="ui-map-token__condition ui-map-token__condition--more">+{conditions.length - 4}</span>}
         </span>
       )}
-      {copy !== undefined && <span className="ui-token__copy">{copy}</span>}
+      {copy !== undefined && <span className="ui-map-token__copy">{copy}</span>}
       {hidden && viewer === 'master' && (
-        <span className="ui-token__secret" title="Видно только мастеру">
+        <span className="ui-map-token__secret" title="Видно только мастеру">
           <GameIcon name="invisible" kind="item" />
         </span>
       )}
-      <span className="ui-token__name">{name}</span>
+      {showName && <span className="ui-map-token__name">{name}</span>}
     </div>
   );
 };

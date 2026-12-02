@@ -476,6 +476,36 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
                   maps={maps}
                   openMap={open!}
                   onPlace={(payload) => void placeAt(payload)}
+                  onRemoveToken={(tokenId) => {
+                    void store.removeToken(party.id, tokenId);
+                    setSelectedIds((prev) => prev.filter((id) => id !== tokenId));
+                  }}
+                  onToggleHidden={(tokenId, hidden) => void store.updateToken(party.id, tokenId, { hidden })}
+                  onMoveHeroesToMap={async (heroIds, targetMapId) => {
+                    const target = maps.find((m) => m.id === targetMapId);
+                    if (!target) return;
+                    const existingTokenIds: string[] = [];
+                    const unplacedHeroIds: string[] = [];
+                    for (const hid of heroIds) {
+                      const tok = maps.flatMap((m) => m.tokens).find((t) => t.kind === 'hero' && t.heroId === hid);
+                      if (tok) existingTokenIds.push(tok.id);
+                      else unplacedHeroIds.push(hid);
+                    }
+                    if (existingTokenIds.length > 0) {
+                      await store.transferTokens(party.id, existingTokenIds, targetMapId);
+                    }
+                    if (unplacedHeroIds.length > 0) {
+                      const { columns, rows } = mapCells(target, target.grid);
+                      const anchor = target.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
+                      for (let i = 0; i < unplacedHeroIds.length; i++) {
+                        const x = Math.max(0, Math.min(columns - 1, anchor.x + (i % 3)));
+                        const y = Math.max(0, Math.min(rows - 1, anchor.y + Math.floor(i / 3)));
+                        await store.placeToken(party.id, targetMapId, { kind: 'hero', heroId: unplacedHeroIds[i]!, x, y });
+                      }
+                    }
+                    setOpenId(targetMapId);
+                    toast.success(`Перенесено героев: ${heroIds.length} → «${target.name}»`);
+                  }}
                   onFocusToken={(mapId, tokenId) => {
                     if (mapId !== open!.id) setOpenId(mapId);
                     setSelectedIds([tokenId]);
