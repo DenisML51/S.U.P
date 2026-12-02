@@ -24,6 +24,7 @@ import { NpcDialog } from '../party/NpcDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard, type BoardMarkTool } from './MapBoard';
+import { MapCropDialog } from './MapCropDialog';
 import { DEFAULT_MARK_DRAFT, MapMarksPanel, type MarkToolDraft } from './MapMarksPanel';
 import { MapRosterPanel } from './MapRosterPanel';
 import { MapShelf } from './MapShelf';
@@ -442,6 +443,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
               <MapSettings
                 key={`settings-${open!.id}`}
                 partyId={party.id}
+                setting={party.setting}
                 map={open!}
                 index={maps.indexOf(open!)}
                 total={maps.length}
@@ -706,13 +708,14 @@ const useGridDraft = create<{
 
 const MapSettings: React.FC<{
   partyId: string;
+  setting: PartyDto['setting'];
   map: PartyMapDto;
   index: number;
   total: number;
   onMove: (by: -1 | 1) => void;
   onDuplicate: () => void;
   onDelete: () => void;
-}> = ({ partyId, map, index, total, onMove, onDuplicate, onDelete }) => {
+}> = ({ partyId, setting, map, index, total, onMove, onDuplicate, onDelete }) => {
   const update = useMapStore((s) => s.update);
   const draft = useGridDraft((s) => s.drafts[map.id]);
   const setDraft = useGridDraft((s) => s.setDraft);
@@ -722,6 +725,7 @@ const MapSettings: React.FC<{
   const setAligning = useGridDraft((s) => s.setAligning);
   const [name, setName] = useState(map.name);
   const [subtitle, setSubtitle] = useState(map.subtitle);
+  const [cropping, setCropping] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const replaceFile = useRef<HTMLInputElement>(null);
 
@@ -825,6 +829,11 @@ const MapSettings: React.FC<{
           <Button size="sm" onClick={() => replaceFile.current?.click()}>
             Заменить картинку…
           </Button>
+          {map.imageAssetId && (
+            <Button size="sm" onClick={() => setCropping(true)}>
+              Обрезать картинку…
+            </Button>
+          )}
           <Button size="sm" onClick={onDuplicate} disabled={total >= MAP_LIMITS.perParty}>
             Дублировать
           </Button>
@@ -853,6 +862,31 @@ const MapSettings: React.FC<{
           Удалить карту
         </Button>
       </section>
+      <MapCropDialog
+        open={cropping}
+        sourceUrl={map.imageAssetId ? assetUrl(map.imageAssetId) : null}
+        setting={setting}
+        onCancel={() => setCropping(false)}
+        onCropped={async ({ blob, x, y }) => {
+          const pending = toast.loading('Сохраняем обрезанную карту…');
+          try {
+            const uploaded = await api.assets.upload(blob, 'map');
+            const g = draft ?? map.grid;
+            const mod = (n: number, m: number) => ((n % m) + m) % m;
+            const nextGrid: MapGrid = {
+              ...g,
+              offsetX: mod(g.offsetX - x, g.cell),
+              offsetY: mod(g.offsetY - y, g.cell),
+            };
+            await update(partyId, map.id, { imageAssetId: uploaded.id, grid: nextGrid });
+            setCropping(false);
+          } catch (error) {
+            reportMapError(error);
+          } finally {
+            toast.dismiss(pending);
+          }
+        }}
+      />
     </div>
   );
 };

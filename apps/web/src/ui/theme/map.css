@@ -1073,16 +1073,15 @@
   pointer-events: none;
   z-index: 4;
 }
-.ui-board__tokens > .ui-token {
+.ui-board__tokens > .ui-token,
+.ui-board__tokens > .ui-caliper {
   pointer-events: auto;
 }
 .ui-board[data-zooming] .ui-token {
   transition: none;
 }
-.ui-board[data-aligning] .ui-board__tokens {
-  opacity: 0.4;
-}
 .ui-board[data-aligning] .ui-board__tokens > .ui-token {
+  opacity: 0.4;
   pointer-events: none;
 }
 

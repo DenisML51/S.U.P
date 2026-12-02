@@ -692,33 +692,6 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
-        {alignGrid && (
-          <div
-            className="ui-caliper"
-            style={{
-              left: grid.offsetX + caliperCell.x * grid.cell,
-              top: grid.offsetY + caliperCell.y * grid.cell,
-              width: caliperSpan * grid.cell,
-              height: caliperSpan * grid.cell,
-              backgroundSize: `${grid.cell}px ${grid.cell}px`,
-            }}
-            onPointerDown={onCaliperMoveDown}
-            title="Перетащите, чтобы сдвинуть сетку"
-          >
-            <span className="ui-caliper__anchor" aria-hidden />
-            <span className="ui-caliper__badge" style={{ transform: `scale(${1 / camera.zoom})` }}>
-              {caliperSpan}×{caliperSpan} · {grid.cell} px
-            </span>
-            <button
-              type="button"
-              className="ui-caliper__handle"
-              style={{ transform: `translate(50%, 50%) scale(${1 / camera.zoom})` }}
-              onPointerDown={onCaliperScaleDown}
-              aria-label="Изменить размер клетки"
-              title="Потяните, чтобы подогнать размер клетки"
-            />
-          </div>
-        )}
         {children}
         {path && path.length > 1 && (
           <svg className="ui-board__path" data-ok={ok ? '' : undefined} width={width} height={height}>
@@ -955,15 +928,8 @@ export const MapBoard: React.FC<{
             }}
           />
         )}
-        {pings.map((ping) => (
-          <span key={ping.id} className="ui-ping" style={{ left: ping.x, top: ping.y, '--mark-cell': `${grid.cell}px` } as React.CSSProperties}>
-            <i />
-            <i />
-            <b>{ping.by}</b>
-          </span>
-        ))}
       </div>
-      {/* Tokens live in their own 1:1 layer (no parent CSS scale), so portraits stay razor-sharp at any zoom. */}
+      {/* Tokens, caliper and pings live in a 1:1 layer (no parent CSS scale), so portraits and UI stay razor-sharp at any zoom. */}
       <div
         className="ui-board__tokens"
         style={{ transform: `translate(${camera.x}px, ${camera.y}px)` }}
@@ -990,6 +956,50 @@ export const MapBoard: React.FC<{
               />
             );
           })}
+        {pings.map((ping) => (
+          <span
+            key={ping.id}
+            className="ui-ping"
+            style={
+              {
+                left: ping.x * camera.zoom,
+                top: ping.y * camera.zoom,
+                '--mark-cell': `${Math.max(44, Math.min(96, grid.cell * camera.zoom))}px`,
+              } as React.CSSProperties
+            }
+          >
+            <i />
+            <i />
+            <b>{ping.by}</b>
+          </span>
+        ))}
+        {alignGrid && (
+          <div
+            className="ui-caliper"
+            style={{
+              left: (grid.offsetX + caliperCell.x * grid.cell) * camera.zoom,
+              top: (grid.offsetY + caliperCell.y * grid.cell) * camera.zoom,
+              width: caliperSpan * grid.cell * camera.zoom,
+              height: caliperSpan * grid.cell * camera.zoom,
+              backgroundSize: `${grid.cell * camera.zoom}px ${grid.cell * camera.zoom}px`,
+            }}
+            onPointerDown={onCaliperMoveDown}
+            title="Перетащите, чтобы сдвинуть сетку"
+          >
+            <span className="ui-caliper__anchor" aria-hidden />
+            <span className="ui-caliper__badge">
+              {caliperSpan}×{caliperSpan} · {grid.cell} px
+            </span>
+            <button
+              type="button"
+              className="ui-caliper__handle"
+              style={{ transform: 'translate(50%, 50%)' }}
+              onPointerDown={onCaliperScaleDown}
+              aria-label="Изменить размер клетки"
+              title="Потяните, чтобы подогнать размер клетки"
+            />
+          </div>
+        )}
       </div>
       {dragged?.overMap && draggedToken && (
         // Over the shelf the board clips the token: a small copy is carried under the hand instead.
