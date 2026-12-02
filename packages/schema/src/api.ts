@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EntityIdSchema } from './character';
+import type { MapCell } from './map';
 import type { PartyMessageDto, TableRollCallDto, TableRollDto } from './party';
 
 /**
@@ -190,6 +191,8 @@ export type WsServerMessage =
   | { type: 'party.changed'; partyId: string }
   /** A party's maps changed: fetch them again (kept apart from `party.changed`: map edits are frequent). */
   | { type: 'party.maps'; partyId: string }
+  /** A token stepped across a map: short event for the step animation, filtered to viewers who may see it. */
+  | { type: 'map.token'; partyId: string; mapId: string; tokenId: string; x: number; y: number; path: MapCell[] }
   /** A message for this user at a party's table (public, or private to them). */
   | { type: 'party.message'; partyId: string; message: PartyMessageDto }
   /** Dice thrown at a party's table, for this user's screens (see `TableRollRequestSchema`). */

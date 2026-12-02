@@ -7,8 +7,8 @@ import { authenticate } from '../auth/authenticate';
 import { ACCEPTED_IMAGE_TYPES, type AssetsService } from './assets.service';
 
 const UPLOAD_LIMIT_BYTES = 15 * 1024 * 1024;
-/** A map up to 4096 px can be a heavy PNG. */
-const MAP_UPLOAD_LIMIT_BYTES = 30 * 1024 * 1024;
+/** A map up to 8192 px (8K) stored without lossy compression can be a heavy PNG/WebP. */
+const MAP_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
 const IdParams = z.object({ id: z.uuid() });
 
 interface AssetRoutesOptions {

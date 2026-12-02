@@ -127,6 +127,13 @@
       "when": 1796182963467,
       "tag": "0017_party_maps",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796187370576,
+      "tag": "0018_map_tokens",
+      "breakpoints": true
     }
   ]
 }

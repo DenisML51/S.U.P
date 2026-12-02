@@ -36,27 +36,66 @@ class MapTooLarge extends Error {
   }
 }
 
+const FORMAT_TO_MIME: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+};
+
+const MAX_MAP_PIXELS = 100_000_000;
+
 export class AssetsService {
   constructor(private readonly db: Database) {}
 
   /**
    * Normalises an uploaded image (orientation, WebP) and stores it for the user. Art is shrunk to
-   * fit; a map keeps its size, since its grid is drawn in its pixels, and one larger than a map may
-   * be is refused: the master splits or shrinks it, the server does not guess how.
+   * fit; a map up to 8K is kept at its original resolution and bytes (no lossy re-compression so
+   * fine battlemap detail never blurs), and one larger than the limit is refused.
    */
   async upload(userId: string, input: Buffer, purpose: 'art' | 'map' = 'art'): Promise<AssetDto> {
-    let image: { data: Buffer; info: OutputInfo };
+    let contentType = 'image/webp';
+    let width: number;
+    let height: number;
+    let bytes: Buffer;
     try {
-      const source = sharp(input, { failOn: 'error', limitInputPixels: 64_000_000 }).rotate();
       if (purpose === 'map') {
-        const { width = 0, height = 0, orientation = 1 } = await sharp(input, { limitInputPixels: 64_000_000 }).metadata();
+        const meta = await sharp(input, { failOn: 'error', limitInputPixels: MAX_MAP_PIXELS }).metadata();
+        const mime = meta.format ? FORMAT_TO_MIME[meta.format] : undefined;
+        if (!mime || !meta.width || !meta.height) throw new Error('unsupported map format');
+        const orientation = meta.orientation ?? 1;
         // EXIF orientations 5–8 turn the picture on its side.
-        const [w, h] = orientation >= 5 ? [height, width] : [width, height];
+        const [w, h] = orientation >= 5 ? [meta.height, meta.width] : [meta.width, meta.height];
         if (Math.max(w, h) > MAP_LIMITS.maxSide) throw new MapTooLarge(w, h);
+        if (orientation > 1) {
+          // Rotate according to EXIF without lossy quality degradation.
+          const rotated = await sharp(input, { failOn: 'error', limitInputPixels: MAX_MAP_PIXELS })
+            .rotate()
+            .webp({ lossless: true })
+            .toBuffer({ resolveWithObject: true });
+          contentType = 'image/webp';
+          width = rotated.info.width;
+          height = rotated.info.height;
+          bytes = rotated.data;
+        } else {
+          // Keep the original uploaded bytes untouched: crisp detail, zero compression blur.
+          contentType = mime;
+          width = w;
+          height = h;
+          bytes = input;
+        }
       } else {
-        source.resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: 'inside', withoutEnlargement: true });
+        const image: { data: Buffer; info: OutputInfo } = await sharp(input, { failOn: 'error', limitInputPixels: 64_000_000 })
+          .rotate()
+          .resize({ width: MAX_DIMENSION, height: MAX_DIMENSION, fit: 'inside', withoutEnlargement: true })
+          .webp({ quality: WEBP_QUALITY })
+          .toBuffer({ resolveWithObject: true });
+        contentType = 'image/webp';
+        width = image.info.width;
+        height = image.info.height;
+        bytes = image.data;
       }
-      image = await source.webp({ quality: WEBP_QUALITY }).toBuffer({ resolveWithObject: true });
     } catch (error) {
       if (error instanceof MapTooLarge)
         throw new AppError(
@@ -72,11 +111,11 @@ export class AssetsService {
       .insert(assets)
       .values({
         userId,
-        contentType: 'image/webp',
-        width: image.info.width,
-        height: image.info.height,
-        size: image.data.length,
-        bytes: image.data,
+        contentType,
+        width,
+        height,
+        size: bytes.length,
+        bytes,
       })
       .returning({ id: assets.id, width: assets.width, height: assets.height });
     return { id: row!.id, url: assetUrl(row!.id), width: row!.width, height: row!.height };
@@ -116,6 +155,7 @@ export class AssetsService {
         AND NOT EXISTS (SELECT 1 FROM parties p WHERE p.cover_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM party_npcs n WHERE n.portrait_asset_id = a.id)
         AND NOT EXISTS (SELECT 1 FROM party_maps m WHERE m.image_asset_id = a.id)
+        AND NOT EXISTS (SELECT 1 FROM map_tokens t WHERE t.image_asset_id = a.id)
     `);
     return result.count ?? 0;
   }

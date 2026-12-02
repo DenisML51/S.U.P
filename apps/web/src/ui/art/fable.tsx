@@ -282,7 +282,6 @@ const Backdrop: React.FC<{ frame?: boolean }> = ({ frame = true }) => {
   return (
     <div ref={cover} className="fb-glade absolute inset-0 overflow-hidden">
       <div className="fb-sun absolute inset-0" />
-      <div className="fb-light absolute inset-x-[-10%] top-[-5%] h-[110%]" />
       <div className="fb-mist absolute inset-x-[-20%] bottom-[-4%] h-[42%]" />
       <div className="fb-sheet">
         <Trail />

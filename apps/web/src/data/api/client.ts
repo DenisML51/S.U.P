@@ -1,7 +1,12 @@
 import type {
   CreateMapRequest,
+  MapTokenDto,
+  MoveTokenRequest,
   PartyMapDto,
+  PlaceTokenRequest,
+  TransferTokensRequest,
   UpdateMapRequest,
+  UpdateTokenRequest,
   AddCombatantsRequest,
   AuthResponse,
   ChangePasswordRequest,
@@ -227,6 +232,16 @@ export const api = {
       apiClient.request<void>(`/parties/${encode(partyId)}/maps/${encode(mapId)}`, { method: 'DELETE' }),
     reorder: (partyId: string, ids: string[]) =>
       apiClient.request<void>(`/parties/${encode(partyId)}/maps/order`, { method: 'PUT', body: { ids } }),
+    placeToken: (partyId: string, mapId: string, body: PlaceTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/maps/${encode(mapId)}/tokens`, { method: 'POST', body }),
+    updateToken: (partyId: string, tokenId: string, body: UpdateTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}`, { method: 'PATCH', body }),
+    moveToken: (partyId: string, tokenId: string, body: MoveTokenRequest) =>
+      apiClient.request<MapTokenDto>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}/position`, { method: 'PUT', body }),
+    transferTokens: (partyId: string, body: TransferTokensRequest) =>
+      apiClient.request<MapTokenDto[]>(`/parties/${encode(partyId)}/tokens/transfer`, { method: 'POST', body }),
+    removeToken: (partyId: string, tokenId: string) =>
+      apiClient.request<void>(`/parties/${encode(partyId)}/tokens/${encode(tokenId)}`, { method: 'DELETE' }),
   },
   rolls: {
     list: (id: string) => apiClient.request<TableRollsDto>(`/parties/${encode(id)}/rolls`),

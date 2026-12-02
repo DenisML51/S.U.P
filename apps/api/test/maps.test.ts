@@ -1,4 +1,4 @@
-import type { PartyDto, PartyMapDto, WsServerMessage } from '@itd/schema';
+import { migrateCharacter, type MapTokenDto, type PartyDto, type PartyMapDto, type WsServerMessage } from '@itd/schema';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { registerUser, useTestApp } from './helpers';
@@ -54,13 +54,13 @@ describe('map pictures', () => {
     expect(asset).toMatchObject({ width: 3240, height: 3960 });
   });
 
-  it('refuses a map larger than 4096 px instead of shrinking it', async () => {
+  it('refuses a map larger than 8192 px instead of shrinking it', async () => {
     const app = await ctx.app();
     const user = await registerUser(app);
-    const response = await uploadMap(app, user, 5400, 2000);
+    const response = await uploadMap(app, user, 9000, 2000);
     expect(response.statusCode).toBe(400);
-    expect(response.json()).toMatchObject({ width: 5400, height: 2000, maxSide: 4096 });
-    expect(response.json().message).toContain('4096');
+    expect(response.json()).toMatchObject({ width: 9000, height: 2000, maxSide: 8192 });
+    expect(response.json().message).toContain('8192');
   });
 });
 
@@ -166,5 +166,177 @@ describe('party maps', () => {
     await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Мельница', imageAssetId: picture.id });
     services.notifier.publish = original;
     expect(sent).toEqual([{ type: 'party.maps', partyId }]);
+  });
+});
+
+async function seatHero(app: App, user: User, partyId: string, name: string) {
+  const charId = `char-${Math.random().toString(36).slice(2, 10)}`;
+  const put = await call(app, user, 'PUT', `/characters/${charId}`, {
+    baseRevision: null,
+    data: migrateCharacter({ id: charId, name, level: 3, maxHP: 24, currentHP: 24, attributes: {} }),
+  });
+  expect(put.statusCode).toBe(200);
+  const seated = await call(app, user, 'POST', `/parties/${partyId}/heroes`, { characterId: charId });
+  expect(seated.statusCode).toBe(201);
+  return seated.json<{ id: string }>().id;
+}
+
+describe('map tokens and transfer', () => {
+  it('filters maps and hidden tokens by role, split party and session state', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const player2 = await registerUser(app, 'Игрок 2');
+    const party = (await call(app, master, 'GET', `/parties/${partyId}`)).json<PartyDto>();
+    expect((await call(app, player2, 'POST', `/invites/${party.inviteCode}/accept`)).statusCode).toBe(200);
+
+    const hero1 = await seatHero(app, player, partyId, 'Алиса');
+    const hero2 = await seatHero(app, player2, partyId, 'Боб');
+    const npcRes = await call(app, master, 'POST', `/parties/${partyId}/npcs`, {
+      name: 'Гоблин',
+      maxHP: 7,
+      armorClass: 15,
+      initiativeBonus: 2,
+      disposition: 'hostile',
+    });
+    expect(npcRes.statusCode).toBe(201);
+    const npcId = npcRes.json<{ id: string }>().id;
+
+    const pic = await mapPicture(app, master, 1400, 1050);
+    const mapA = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Зал', imageAssetId: pic.id })).json<PartyMapDto>();
+    const mapB = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Подвал', imageAssetId: pic.id })).json<PartyMapDto>();
+
+    // Place hero1, hidden goblin, and visible chest on mapA; hero2 on mapB.
+    expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${mapA.id}/tokens`, { kind: 'hero', heroId: hero1, x: 2, y: 2 })).statusCode).toBe(201);
+    expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${mapA.id}/tokens`, { kind: 'npc', npcId, x: 4, y: 2, hidden: true })).statusCode).toBe(201);
+    expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${mapA.id}/tokens`, { kind: 'prop', label: 'Сундук', icon: 'chest', x: 5, y: 5 })).statusCode).toBe(201);
+    expect((await call(app, master, 'POST', `/parties/${partyId}/maps/${mapB.id}/tokens`, { kind: 'hero', heroId: hero2, x: 1, y: 1 })).statusCode).toBe(201);
+
+    // Master sees both maps and all 3 tokens on mapA (including hidden NPC).
+    const masterMaps = await listMaps(app, master, partyId);
+    expect(masterMaps).toHaveLength(2);
+    expect(masterMaps[0]!.tokens).toHaveLength(3);
+
+    // Player 1 sees only mapA and only the 2 visible tokens (hero1 + chest, not hidden goblin).
+    const p1Maps = await listMaps(app, player, partyId);
+    expect(p1Maps.map((m) => m.id)).toEqual([mapA.id]);
+    expect(p1Maps[0]!.tokens).toHaveLength(2);
+    expect(p1Maps[0]!.tokens.some((t) => t.hidden)).toBe(false);
+
+    // Player 2 sees only mapB.
+    const p2Maps = await listMaps(app, player2, partyId);
+    expect(p2Maps.map((m) => m.id)).toEqual([mapB.id]);
+
+    // Ending the session hides maps from players immediately, while master still sees them.
+    expect((await call(app, master, 'DELETE', `/parties/${partyId}/session`)).statusCode).toBe(204);
+    expect(await listMaps(app, player, partyId)).toEqual([]);
+    expect(await listMaps(app, master, partyId)).toHaveLength(2);
+  });
+
+  it('enforces occupancy, ownership, combat turn and secret broadcast on token moves', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const heroId = await seatHero(app, player, partyId, 'Алиса');
+    const npcId = (
+      await call(app, master, 'POST', `/parties/${partyId}/npcs`, {
+        name: 'Орк',
+        maxHP: 15,
+        armorClass: 13,
+        initiativeBonus: 1,
+        disposition: 'hostile',
+      })
+    ).json<{ id: string }>().id;
+
+    const pic = await mapPicture(app, master, 1400, 1050);
+    const map = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Арена', imageAssetId: pic.id })).json<PartyMapDto>();
+    const heroTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/tokens`, { kind: 'hero', heroId, x: 1, y: 1 })
+    ).json<MapTokenDto>();
+    const npcTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map.id}/tokens`, { kind: 'npc', npcId, x: 3, y: 1 })
+    ).json<MapTokenDto>();
+
+    // Player cannot move onto occupied cell or move NPC.
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 3, y: 1 })).statusCode).toBe(409);
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${npcTok.id}/position`, { x: 4, y: 1 })).statusCode).toBe(403);
+
+    // Player moves onto a free cell -> 200 and map.token broadcast to everyone.
+    const events: { users: readonly string[]; msg: WsServerMessage }[] = [];
+    const original = ctx.services.notifier.publish.bind(ctx.services.notifier);
+    ctx.services.notifier.publish = (users, msg) => {
+      events.push({ users, msg });
+      original(users, msg);
+    };
+    const moved = await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, {
+      x: 2,
+      y: 1,
+      path: [{ x: 1, y: 1 }, { x: 2, y: 1 }],
+    });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json<MapTokenDto>()).toMatchObject({ x: 2, y: 1 });
+    expect(events[0]?.msg).toMatchObject({ type: 'map.token', tokenId: heroTok.id, x: 2, y: 1 });
+    expect(events[0]?.users).toContain(player.user.id);
+    expect(events[0]?.users).toContain(master.user.id);
+
+    // Master hides the NPC and moves it onto hero's cell (stacking allowed for master, only master notified).
+    events.length = 0;
+    expect((await call(app, master, 'PATCH', `/parties/${partyId}/tokens/${npcTok.id}`, { hidden: true })).statusCode).toBe(200);
+    events.length = 0;
+    const stacked = await call(app, master, 'PUT', `/parties/${partyId}/tokens/${npcTok.id}/position`, { x: 2, y: 1 });
+    expect(stacked.statusCode).toBe(200);
+    expect(events[0]?.users).toEqual([master.user.id]);
+    ctx.services.notifier.publish = original;
+
+    // Start combat: player cannot move during initiative or NPC's turn, only on own turn.
+    expect(
+      (await call(app, master, 'POST', `/parties/${partyId}/combat`, { heroIds: [heroId], npcIds: [npcId] })).statusCode,
+    ).toBe(204);
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 4 })).statusCode).toBe(403);
+
+    const partyState = (await call(app, master, 'GET', `/parties/${partyId}`)).json<PartyDto>();
+    const heroComb = partyState.combat!.combatants.find((c) => c.refId === heroId)!;
+    const npcComb = partyState.combat!.combatants.find((c) => c.refId === npcId)!;
+    await call(app, master, 'PUT', `/parties/${partyId}/combat/combatants/${npcComb.id}/initiative`, { value: 20 });
+    await call(app, master, 'PUT', `/parties/${partyId}/combat/combatants/${heroComb.id}/initiative`, { value: 10 });
+    await call(app, master, 'POST', `/parties/${partyId}/combat/begin`);
+
+    // NPC goes first -> player blocked; master still allowed.
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 4 })).statusCode).toBe(403);
+    expect((await call(app, master, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 4, y: 4 })).statusCode).toBe(200);
+
+    // Advance turn to hero -> player can move.
+    expect((await call(app, master, 'POST', `/parties/${partyId}/combat/next`, { from: npcComb.id })).statusCode).toBe(204);
+    expect((await call(app, player, 'PUT', `/parties/${partyId}/tokens/${heroTok.id}/position`, { x: 5, y: 4 })).statusCode).toBe(200);
+  });
+
+  it('transfers a group to entry preserving relative offsets and copies props on duplicate', async () => {
+    const app = await ctx.app();
+    const { master, player, partyId } = await table(app);
+    const heroId = await seatHero(app, player, partyId, 'Алиса');
+    const pic = await mapPicture(app, master, 700, 700); // 10x10 at cell=70
+    const map1 = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Двор', imageAssetId: pic.id })).json<PartyMapDto>();
+    const map2 = (await call(app, master, 'POST', `/parties/${partyId}/maps`, { name: 'Башня', imageAssetId: pic.id })).json<PartyMapDto>();
+    await call(app, master, 'PATCH', `/parties/${partyId}/maps/${map2.id}`, { entry: { x: 2, y: 3 } });
+
+    const heroTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/tokens`, { kind: 'hero', heroId, x: 4, y: 5 })
+    ).json<MapTokenDto>();
+    const propTok = (
+      await call(app, master, 'POST', `/parties/${partyId}/maps/${map1.id}/tokens`, { kind: 'prop', label: 'Телега', x: 6, y: 6, size: 2 })
+    ).json<MapTokenDto>();
+
+    // Transfer group (hero at 4,5 and prop at 6,6 -> offsets (0,0) and (2,1) from min=(4,5)) onto map2 entry (2,3).
+    const transferred = await call(app, master, 'POST', `/parties/${partyId}/tokens/transfer`, {
+      tokenIds: [heroTok.id, propTok.id],
+      targetMapId: map2.id,
+    });
+    expect(transferred.statusCode).toBe(200);
+    const moved = transferred.json<MapTokenDto[]>();
+    expect(moved.find((t) => t.id === heroTok.id)).toMatchObject({ mapId: map2.id, x: 2, y: 3 });
+    expect(moved.find((t) => t.id === propTok.id)).toMatchObject({ mapId: map2.id, x: 4, y: 4 });
+
+    // Duplicating map2 copies the prop token, not the hero token.
+    const dup = (await call(app, master, 'POST', `/parties/${partyId}/maps/${map2.id}/duplicate`)).json<PartyMapDto>();
+    expect(dup.tokens).toHaveLength(1);
+    expect(dup.tokens[0]).toMatchObject({ kind: 'prop', label: 'Телега', x: 4, y: 4, size: 2 });
   });
 });

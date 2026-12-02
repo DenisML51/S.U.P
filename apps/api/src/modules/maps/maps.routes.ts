@@ -1,9 +1,14 @@
 import {
   CreateMapRequestSchema,
+  MoveTokenRequestSchema,
   PartyMapParamsSchema,
   PartyParamsSchema,
+  PartyTokenParamsSchema,
+  PlaceTokenRequestSchema,
   ReorderMapsRequestSchema,
+  TransferTokensRequestSchema,
   UpdateMapRequestSchema,
+  UpdateTokenRequestSchema,
 } from '@itd/schema';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { AuthService } from '../auth/auth.service';
@@ -16,8 +21,8 @@ interface MapRoutesOptions {
 }
 
 /**
- * Maps of a party. Changes answer with the map (or `204`) and announce `party.maps`; other devices
- * then fetch `GET /parties/:id/maps`.
+ * Maps and tokens of a party. Map & token structure edits announce `party.maps`; token steps
+ * announce `map.token` so other devices animate the walk without fetching the whole list.
  */
 export const mapRoutes: FastifyPluginAsyncZod<MapRoutesOptions> = async (app, { auth, maps }) => {
   app.addHook('preHandler', authenticate(auth));
@@ -53,6 +58,37 @@ export const mapRoutes: FastifyPluginAsyncZod<MapRoutesOptions> = async (app, { 
 
   app.delete('/parties/:id/maps/:mapId', { schema: { params: PartyMapParamsSchema } }, async (request, reply) => {
     await maps.remove(request.userId, request.params.id, request.params.mapId);
+    return reply.status(204).send();
+  });
+
+  // Tokens
+  app.post(
+    '/parties/:id/maps/:mapId/tokens',
+    { schema: { params: PartyMapParamsSchema, body: PlaceTokenRequestSchema } },
+    async (request, reply) =>
+      reply.status(201).send(await maps.placeToken(request.userId, request.params.id, request.params.mapId, request.body)),
+  );
+
+  app.post(
+    '/parties/:id/tokens/transfer',
+    { schema: { params: PartyParamsSchema, body: TransferTokensRequestSchema } },
+    async (request) => maps.transferTokens(request.userId, request.params.id, request.body),
+  );
+
+  app.put(
+    '/parties/:id/tokens/:tokenId/position',
+    { schema: { params: PartyTokenParamsSchema, body: MoveTokenRequestSchema } },
+    async (request) => maps.moveToken(request.userId, request.params.id, request.params.tokenId, request.body),
+  );
+
+  app.patch(
+    '/parties/:id/tokens/:tokenId',
+    { schema: { params: PartyTokenParamsSchema, body: UpdateTokenRequestSchema } },
+    async (request) => maps.updateToken(request.userId, request.params.id, request.params.tokenId, request.body),
+  );
+
+  app.delete('/parties/:id/tokens/:tokenId', { schema: { params: PartyTokenParamsSchema } }, async (request, reply) => {
+    await maps.removeToken(request.userId, request.params.id, request.params.tokenId);
     return reply.status(204).send();
   });
 };

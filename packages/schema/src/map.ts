@@ -9,14 +9,18 @@ import { AssetIdSchema } from './character';
 export const MAP_LIMITS = {
   /** Maps one party keeps. */
   perParty: 20,
-  /** Longest side of a map picture, px. A larger one is refused, not shrunk: the master splits or shrinks it. */
-  maxSide: 4096,
+  /** Longest side of a map picture, px (8K). A larger one is refused, not shrunk: the master splits or shrinks it. */
+  maxSide: 8192,
   minCell: 16,
   maxCell: 512,
   name: 80,
   subtitle: 120,
-  /** Most cells along a side (a 4096 px map in 16 px cells). */
-  maxCells: 256,
+  /** Most cells along a side (an 8192 px map in 16 px cells). */
+  maxCells: 512,
+  /** Largest token side in cells (gargantuan). */
+  maxTokenSize: 4,
+  tokenLabel: 60,
+  tokensPerMap: 200,
 } as const;
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Цвет в виде #rrggbb');
@@ -94,9 +98,111 @@ export const ReorderMapsRequestSchema = z.object({ ids: z.array(z.uuid()).max(MA
 export type ReorderMapsRequest = z.input<typeof ReorderMapsRequestSchema>;
 
 export const PartyMapParamsSchema = z.object({ id: z.uuid(), mapId: z.uuid() });
+export const PartyTokenParamsSchema = z.object({ id: z.uuid(), tokenId: z.uuid() });
 
 /** Upload purpose of an image (`POST /api/assets?purpose=map`): a map keeps its size, up to the limit. */
 export const AssetUploadQuerySchema = z.object({ purpose: z.enum(['art', 'map']).default('art') });
+
+export const TokenKindSchema = z.enum(['hero', 'npc', 'prop']);
+export type TokenKind = z.infer<typeof TokenKindSchema>;
+
+/** Framing of a token's picture inside its circle: offset in % of the disc and zoom (1 = cover). */
+export const TokenCropSchema = z.object({
+  x: z.number().min(-100).max(100),
+  y: z.number().min(-100).max(100),
+  zoom: z.number().min(0.5).max(4),
+});
+export type TokenCrop = z.infer<typeof TokenCropSchema>;
+
+const tokenSize = z.number().int().min(1).max(MAP_LIMITS.maxTokenSize);
+const tokenLabel = z.string().trim().max(MAP_LIMITS.tokenLabel);
+const tokenIcon = z.string().trim().min(1).max(40).nullable();
+
+/** Placing a hero, an NPC or a prop onto a map. A hero or NPC already on another map moves here. */
+export const PlaceTokenRequestSchema = z
+  .object({
+    kind: TokenKindSchema,
+    heroId: z.uuid().optional(),
+    npcId: z.uuid().optional(),
+    x: MapCellSchema.shape.x,
+    y: MapCellSchema.shape.y,
+    size: tokenSize.default(1),
+    hidden: z.boolean().default(false),
+    label: tokenLabel.default(''),
+    icon: tokenIcon.optional(),
+    imageAssetId: AssetIdSchema.nullable().optional(),
+    crop: TokenCropSchema.nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === 'hero' && (!value.heroId || value.npcId))
+      ctx.addIssue({ code: 'custom', path: ['heroId'], message: 'Укажите героя партии' });
+    if (value.kind === 'npc' && (!value.npcId || value.heroId))
+      ctx.addIssue({ code: 'custom', path: ['npcId'], message: 'Укажите НПС партии' });
+    if (value.kind === 'prop') {
+      if (value.heroId || value.npcId)
+        ctx.addIssue({ code: 'custom', path: ['kind'], message: 'Фишка-предмет не привязана к существу' });
+      if (!value.label) ctx.addIssue({ code: 'custom', path: ['label'], message: 'Назовите предмет' });
+    }
+  });
+export type PlaceTokenRequest = z.input<typeof PlaceTokenRequestSchema>;
+
+/** Master edits to a token's properties (size, visibility, custom image/crop, prop label/icon). */
+export const UpdateTokenRequestSchema = z
+  .object({
+    x: MapCellSchema.shape.x,
+    y: MapCellSchema.shape.y,
+    size: tokenSize,
+    hidden: z.boolean(),
+    label: tokenLabel,
+    icon: tokenIcon,
+    imageAssetId: AssetIdSchema.nullable(),
+    crop: TokenCropSchema.nullable(),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'Нечего менять');
+export type UpdateTokenRequest = z.input<typeof UpdateTokenRequestSchema>;
+
+/** Walking a token to a cell on its map; `path` is sent to other viewers for the step animation. */
+export const MoveTokenRequestSchema = z.object({
+  x: MapCellSchema.shape.x,
+  y: MapCellSchema.shape.y,
+  path: z.array(MapCellSchema).min(1).max(64).optional(),
+});
+export type MoveTokenRequest = z.input<typeof MoveTokenRequestSchema>;
+
+/** Moving one token or a selected group to another map, keeping their relative positions. */
+export const TransferTokensRequestSchema = z.object({
+  tokenIds: z.array(z.uuid()).min(1).max(50),
+  targetMapId: z.uuid(),
+});
+export type TransferTokensRequest = z.input<typeof TransferTokensRequestSchema>;
+
+/** Safe public face of an NPC standing on a map (no HP numbers, AC or master notes). */
+export interface MapTokenNpcView {
+  name: string;
+  disposition: 'hostile' | 'friendly';
+  portraitAssetId: string | null;
+  down: boolean;
+  conditions: string[];
+}
+
+export interface MapTokenDto {
+  id: string;
+  mapId: string;
+  kind: TokenKind;
+  heroId: string | null;
+  npcId: string | null;
+  x: number;
+  y: number;
+  size: number;
+  hidden: boolean;
+  imageAssetId: string | null;
+  crop: TokenCrop | null;
+  label: string;
+  icon: string | null;
+  /** Attached on list for NPC tokens so players see their name, side, portrait, skull and conditions without HP. */
+  npc?: MapTokenNpcView;
+}
 
 export interface PartyMapDto {
   id: string;
@@ -109,6 +215,7 @@ export interface PartyMapDto {
   grid: MapGrid;
   entry: MapCell | null;
   position: number;
+  tokens: MapTokenDto[];
   createdAt: string;
   updatedAt: string;
 }

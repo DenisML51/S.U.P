@@ -1,3 +1,4 @@
+import { canStand, footprintInside, straightPath } from '@itd/game-logic';
 import {
   DEFAULT_MAP_GRID,
   MAP_LIMITS,
@@ -5,23 +6,65 @@ import {
   type CreateMapRequestSchema,
   type MapCell,
   type MapGrid,
+  type MapTokenDto,
+  type MapTokenNpcView,
+  type MoveTokenRequestSchema,
   type PartyMapDto,
+  type PlaceTokenRequestSchema,
+  type TransferTokensRequestSchema,
   type UpdateMapRequestSchema,
+  type UpdateTokenRequestSchema,
 } from '@itd/schema';
-import { and, asc, count, eq, max } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, max } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database, Transaction } from '../../db/client';
-import { assets, partyMaps, partyMembers, type PartyMapRow } from '../../db/schema';
-import { conflictError, notFound, validationError } from '../../lib/errors';
+import {
+  assets,
+  mapTokens,
+  parties,
+  partyCombatants,
+  partyCombats,
+  partyHeroes,
+  partyMaps,
+  partyMembers,
+  partyNpcs,
+  type MapTokenRow,
+  type PartyMapRow,
+} from '../../db/schema';
+import { conflictError, forbidden, notFound, validationError } from '../../lib/errors';
 import { partyNotFound, type PartyAccess } from '../parties/partyAccess';
 
 type CreateMap = z.output<typeof CreateMapRequestSchema>;
 type UpdateMap = z.output<typeof UpdateMapRequestSchema>;
+type PlaceToken = z.output<typeof PlaceTokenRequestSchema>;
+type UpdateToken = z.output<typeof UpdateTokenRequestSchema>;
+type MoveToken = z.output<typeof MoveTokenRequestSchema>;
+type TransferTokens = z.output<typeof TransferTokensRequestSchema>;
 
 const MAPS_EVENT = { event: 'party.maps' } as const;
 const mapNotFound = () => notFound('Карта не найдена');
+const tokenNotFound = () => notFound('Фишка не найдена');
 
-export function mapDto(row: PartyMapRow): PartyMapDto {
+export function tokenDto(row: MapTokenRow, npc?: MapTokenNpcView): MapTokenDto {
+  return {
+    id: row.id,
+    mapId: row.mapId,
+    kind: row.kind,
+    heroId: row.heroId,
+    npcId: row.npcId,
+    x: row.x,
+    y: row.y,
+    size: row.size,
+    hidden: row.hidden,
+    imageAssetId: row.imageAssetId,
+    crop: row.crop ?? null,
+    label: row.label,
+    icon: row.icon ?? null,
+    ...(npc ? { npc } : {}),
+  };
+}
+
+export function mapDto(row: PartyMapRow, tokens: MapTokenDto[] = []): PartyMapDto {
   return {
     id: row.id,
     name: row.name,
@@ -32,6 +75,7 @@ export function mapDto(row: PartyMapRow): PartyMapDto {
     grid: row.grid,
     entry: row.entry ?? null,
     position: row.position,
+    tokens,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -49,6 +93,15 @@ async function mapPicture(tx: Transaction, userId: string, assetId: string) {
   return asset;
 }
 
+/** Checks that an uploaded image asset belongs to the acting user. */
+async function assertOwnAsset(tx: Transaction, userId: string, assetId: string) {
+  const [asset] = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(and(eq(assets.id, assetId), eq(assets.userId, userId)));
+  if (!asset) throw validationError('Изображение не найдено');
+}
+
 /** The grid must leave at least one whole cell on the picture. */
 function assertGridFits(size: { width: number; height: number }, grid: MapGrid) {
   const { columns, rows } = mapCells(size, grid);
@@ -62,10 +115,19 @@ function entryWithin(entry: MapCell | null, size: { width: number; height: numbe
   return entry.x < columns && entry.y < rows ? entry : null;
 }
 
+function clampToGrid(x: number, y: number, size: number, columns: number, rows: number) {
+  const fitSize = Math.max(1, Math.min(size, columns, rows));
+  return {
+    x: Math.max(0, Math.min(columns - fitSize, x)),
+    y: Math.max(0, Math.min(rows - fitSize, y)),
+    size: fitSize,
+  };
+}
+
 /**
- * A party's maps. The master makes, arranges and edits them, between sessions too (a map is
- * prepared before the game). Changes lock the party row like every change to a table and tell the
- * members `party.maps`.
+ * A party's maps and the tokens standing on them. The master makes, arranges and edits them,
+ * between sessions too (a map is prepared before the game); players see only the map their own
+ * hero stands on, only while a session is running, and without hidden tokens.
  */
 export class MapsService {
   constructor(
@@ -73,23 +135,84 @@ export class MapsService {
     private readonly access: PartyAccess,
   ) {}
 
-  /**
-   * The maps a member may see. The master sees all of them; a player sees none until their hero
-   * stands on one (tokens come with the next stage), and only while a session runs.
-   */
   async list(userId: string, partyId: string): Promise<PartyMapDto[]> {
     const [seat] = await this.db
-      .select({ role: partyMembers.role })
+      .select({ role: partyMembers.role, sessionStartedAt: parties.sessionStartedAt })
       .from(partyMembers)
+      .innerJoin(parties, eq(parties.id, partyMembers.partyId))
       .where(and(eq(partyMembers.partyId, partyId), eq(partyMembers.userId, userId)));
     if (!seat) throw partyNotFound();
-    if (seat.role !== 'master') return [];
-    const rows = await this.db
-      .select()
-      .from(partyMaps)
-      .where(eq(partyMaps.partyId, partyId))
-      .orderBy(asc(partyMaps.position), asc(partyMaps.createdAt));
-    return rows.map(mapDto);
+    if (seat.role !== 'master' && !seat.sessionStartedAt) return [];
+
+    const [mapRows, tokenRows, npcRows] = await Promise.all([
+      this.db
+        .select()
+        .from(partyMaps)
+        .where(eq(partyMaps.partyId, partyId))
+        .orderBy(asc(partyMaps.position), asc(partyMaps.createdAt)),
+      this.db
+        .select()
+        .from(mapTokens)
+        .where(eq(mapTokens.partyId, partyId))
+        .orderBy(asc(mapTokens.createdAt)),
+      this.db
+        .select({
+          id: partyNpcs.id,
+          name: partyNpcs.name,
+          disposition: partyNpcs.disposition,
+          portraitAssetId: partyNpcs.portraitAssetId,
+          currentHp: partyNpcs.currentHp,
+          conditions: partyNpcs.conditions,
+        })
+        .from(partyNpcs)
+        .where(eq(partyNpcs.partyId, partyId)),
+    ]);
+
+    const npcViewById = new Map<string, MapTokenNpcView>(
+      npcRows.map((n) => [
+        n.id,
+        {
+          name: n.name,
+          disposition: n.disposition,
+          portraitAssetId: n.portraitAssetId,
+          down: n.currentHp <= 0,
+          conditions: n.conditions,
+        },
+      ]),
+    );
+
+    if (seat.role === 'master') {
+      const byMap = new Map<string, MapTokenDto[]>();
+      for (const row of tokenRows) {
+        const list = byMap.get(row.mapId) ?? [];
+        list.push(tokenDto(row, row.npcId ? npcViewById.get(row.npcId) : undefined));
+        byMap.set(row.mapId, list);
+      }
+      return mapRows.map((row) => mapDto(row, byMap.get(row.id) ?? []));
+    }
+
+    // Player view: only the map(s) where the player's own visible hero stands, with hidden tokens omitted.
+    const heroes = await this.db
+      .select({ id: partyHeroes.id, userId: partyHeroes.userId, hidden: partyHeroes.hidden })
+      .from(partyHeroes)
+      .where(eq(partyHeroes.partyId, partyId));
+    const hiddenHeroIds = new Set(heroes.filter((h) => h.hidden).map((h) => h.id));
+    const myHeroIds = new Set(heroes.filter((h) => h.userId === userId).map((h) => h.id));
+
+    const visibleTokens = tokenRows.filter((row) => !row.hidden && !(row.heroId && hiddenHeroIds.has(row.heroId)));
+    const myMapIds = new Set(
+      visibleTokens.filter((row) => row.kind === 'hero' && row.heroId && myHeroIds.has(row.heroId)).map((row) => row.mapId),
+    );
+    if (myMapIds.size === 0) return [];
+
+    const byMap = new Map<string, MapTokenDto[]>();
+    for (const row of visibleTokens) {
+      if (!myMapIds.has(row.mapId)) continue;
+      const list = byMap.get(row.mapId) ?? [];
+      list.push(tokenDto(row, row.npcId ? npcViewById.get(row.npcId) : undefined));
+      byMap.set(row.mapId, list);
+    }
+    return mapRows.filter((row) => myMapIds.has(row.id)).map((row) => mapDto(row, byMap.get(row.id) ?? []));
   }
 
   create(userId: string, partyId: string, input: CreateMap): Promise<PartyMapDto> {
@@ -119,7 +242,7 @@ export class MapsService {
             position: (stats?.last ?? -1) + 1,
           })
           .returning();
-        return mapDto(row!);
+        return mapDto(row!, []);
       },
       MAPS_EVENT,
     );
@@ -152,13 +275,32 @@ export class MapsService {
           })
           .where(where)
           .returning();
-        return mapDto(updated!);
+
+        const existingTokens = await tx
+          .select()
+          .from(mapTokens)
+          .where(eq(mapTokens.mapId, mapId))
+          .orderBy(asc(mapTokens.createdAt));
+
+        // If the grid shrank, keep every token inside it.
+        const { columns, rows } = mapCells(size, grid);
+        const tokens: MapTokenDto[] = [];
+        for (const t of existingTokens) {
+          const clamped = clampToGrid(t.x, t.y, t.size, columns, rows);
+          if (clamped.x !== t.x || clamped.y !== t.y || clamped.size !== t.size) {
+            const [saved] = await tx.update(mapTokens).set(clamped).where(eq(mapTokens.id, t.id)).returning();
+            tokens.push(tokenDto(saved!));
+          } else {
+            tokens.push(tokenDto(t));
+          }
+        }
+        return mapDto(updated!, tokens);
       },
       MAPS_EVENT,
     );
   }
 
-  /** A copy of a map (the same picture and grid) right after it in the shelf. */
+  /** A copy of a map (the same picture, grid and prop tokens) right after it in the shelf. */
   duplicate(userId: string, partyId: string, mapId: string): Promise<PartyMapDto> {
     return this.access.change(
       userId,
@@ -173,7 +315,6 @@ export class MapsService {
         const source = rows.find((row) => row.id === mapId);
         if (!source) throw mapNotFound();
         if (rows.length >= MAP_LIMITS.perParty) throw conflictError(`Не больше ${MAP_LIMITS.perParty} карт`);
-        // The copy takes the next place; the maps after it move one down.
         for (const row of rows)
           if (row.position > source.position)
             await tx.update(partyMaps).set({ position: row.position + 1 }).where(eq(partyMaps.id, row.id));
@@ -192,7 +333,33 @@ export class MapsService {
             position: source.position + 1,
           })
           .returning();
-        return mapDto(copy!);
+        // Copy props onto the duplicate; heroes and NPCs stand on one map at a time.
+        const sourceProps = await tx
+          .select()
+          .from(mapTokens)
+          .where(and(eq(mapTokens.mapId, mapId), eq(mapTokens.kind, 'prop')))
+          .orderBy(asc(mapTokens.createdAt));
+        const copiedTokens: MapTokenDto[] = [];
+        for (const prop of sourceProps) {
+          const [inserted] = await tx
+            .insert(mapTokens)
+            .values({
+              mapId: copy!.id,
+              partyId,
+              kind: 'prop',
+              x: prop.x,
+              y: prop.y,
+              size: prop.size,
+              hidden: prop.hidden,
+              imageAssetId: prop.imageAssetId,
+              crop: prop.crop,
+              label: prop.label,
+              icon: prop.icon,
+            })
+            .returning();
+          copiedTokens.push(tokenDto(inserted!));
+        }
+        return mapDto(copy!, copiedTokens);
       },
       MAPS_EVENT,
     );
@@ -227,6 +394,289 @@ export class MapsService {
           throw validationError('Порядок должен назвать каждую карту по одному разу');
         for (const [position, id] of ids.entries())
           await tx.update(partyMaps).set({ position }).where(eq(partyMaps.id, id));
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Tokens
+  // -------------------------------------------------------------------------------------------
+
+  /** Places a hero, NPC or prop on a map; a hero or NPC already standing elsewhere moves here. */
+  placeToken(userId: string, partyId: string, mapId: string, input: PlaceToken): Promise<MapTokenDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [map] = await tx
+          .select()
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, mapId), eq(partyMaps.partyId, partyId)));
+        if (!map) throw mapNotFound();
+
+        const { columns, rows } = mapCells(map, map.grid);
+        if (!footprintInside({ x: input.x, y: input.y, size: input.size }, columns, rows))
+          throw validationError('Фишка выходит за пределы сетки');
+
+        if (input.imageAssetId) await assertOwnAsset(tx, userId, input.imageAssetId);
+
+        if (input.kind === 'hero' && input.heroId) {
+          const [hero] = await tx
+            .select({ id: partyHeroes.id })
+            .from(partyHeroes)
+            .where(and(eq(partyHeroes.id, input.heroId), eq(partyHeroes.partyId, partyId)));
+          if (!hero) throw validationError('Герой не состоит в этой партии');
+
+          const [existing] = await tx.select().from(mapTokens).where(eq(mapTokens.heroId, input.heroId));
+          if (existing) {
+            const clamped = clampToGrid(input.x, input.y, existing.size, columns, rows);
+            const [moved] = await tx
+              .update(mapTokens)
+              .set({ mapId, x: clamped.x, y: clamped.y, size: clamped.size })
+              .where(eq(mapTokens.id, existing.id))
+              .returning();
+            return tokenDto(moved!);
+          }
+        } else if (input.kind === 'npc' && input.npcId) {
+          const [npc] = await tx
+            .select({ id: partyNpcs.id })
+            .from(partyNpcs)
+            .where(and(eq(partyNpcs.id, input.npcId), eq(partyNpcs.partyId, partyId)));
+          if (!npc) throw validationError('НПС не относится к этой партии');
+
+          const [existing] = await tx.select().from(mapTokens).where(eq(mapTokens.npcId, input.npcId));
+          if (existing) {
+            const clamped = clampToGrid(input.x, input.y, existing.size, columns, rows);
+            const [moved] = await tx
+              .update(mapTokens)
+              .set({ mapId, x: clamped.x, y: clamped.y, size: clamped.size })
+              .where(eq(mapTokens.id, existing.id))
+              .returning();
+            return tokenDto(moved!);
+          }
+        }
+
+        const [stats] = await tx.select({ total: count() }).from(mapTokens).where(eq(mapTokens.mapId, mapId));
+        if ((stats?.total ?? 0) >= MAP_LIMITS.tokensPerMap)
+          throw conflictError(`На карте не больше ${MAP_LIMITS.tokensPerMap} фишек`);
+
+        const [row] = await tx
+          .insert(mapTokens)
+          .values({
+            mapId,
+            partyId,
+            kind: input.kind,
+            heroId: input.kind === 'hero' ? input.heroId! : null,
+            npcId: input.kind === 'npc' ? input.npcId! : null,
+            x: input.x,
+            y: input.y,
+            size: input.size,
+            hidden: input.hidden,
+            imageAssetId: input.imageAssetId ?? null,
+            crop: input.crop ?? null,
+            label: input.label,
+            icon: input.icon ?? null,
+          })
+          .returning();
+        return tokenDto(row!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  /** Master edits a token's size, visibility, custom image/crop, prop label/icon or cell. */
+  updateToken(userId: string, partyId: string, tokenId: string, input: UpdateToken): Promise<MapTokenDto> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [token] = await tx
+          .select()
+          .from(mapTokens)
+          .where(and(eq(mapTokens.id, tokenId), eq(mapTokens.partyId, partyId)));
+        if (!token) throw tokenNotFound();
+
+        const [map] = await tx.select().from(partyMaps).where(eq(partyMaps.id, token.mapId));
+        if (!map) throw mapNotFound();
+        if (input.imageAssetId) await assertOwnAsset(tx, userId, input.imageAssetId);
+
+        const { columns, rows } = mapCells(map, map.grid);
+        const nextSize = input.size ?? token.size;
+        if (nextSize > columns || nextSize > rows) throw validationError('Фишка больше сетки этой карты');
+        const nextX = input.x !== undefined ? input.x : Math.min(token.x, columns - nextSize);
+        const nextY = input.y !== undefined ? input.y : Math.min(token.y, rows - nextSize);
+        if (!footprintInside({ x: nextX, y: nextY, size: nextSize }, columns, rows))
+          throw validationError('Фишка выходит за пределы сетки');
+
+        if (token.kind === 'prop' && input.label !== undefined && !input.label)
+          throw validationError('Назовите предмет');
+
+        const [updated] = await tx
+          .update(mapTokens)
+          .set({
+            x: nextX,
+            y: nextY,
+            size: nextSize,
+            hidden: input.hidden,
+            label: input.label,
+            icon: input.icon,
+            imageAssetId: input.imageAssetId,
+            crop: input.crop,
+          })
+          .where(eq(mapTokens.id, tokenId))
+          .returning();
+        return tokenDto(updated!);
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  /**
+   * Moves a token across its map and broadcasts a compact `map.token` event for the step animation.
+   * The master may move any token anywhere on the grid (even onto another); a player may move only
+   * their own visible hero, onto free cells, and during a fight only on their own turn.
+   */
+  async moveToken(userId: string, partyId: string, tokenId: string, input: MoveToken): Promise<MapTokenDto> {
+    const { dto, audience, path } = await this.access.change(
+      userId,
+      partyId,
+      'member',
+      async ({ tx, role, members }) => {
+        const [token] = await tx
+          .select()
+          .from(mapTokens)
+          .where(and(eq(mapTokens.id, tokenId), eq(mapTokens.partyId, partyId)));
+        if (!token) throw tokenNotFound();
+
+        const [map] = await tx.select().from(partyMaps).where(eq(partyMaps.id, token.mapId));
+        if (!map) throw mapNotFound();
+        const { columns, rows } = mapCells(map, map.grid);
+
+        if (!footprintInside({ x: input.x, y: input.y, size: token.size }, columns, rows))
+          throw validationError('Фишка выходит за пределы сетки');
+
+        let heroRow: { userId: string; hidden: boolean } | undefined;
+        if (token.heroId) {
+          const [hero] = await tx
+            .select({ userId: partyHeroes.userId, hidden: partyHeroes.hidden })
+            .from(partyHeroes)
+            .where(eq(partyHeroes.id, token.heroId));
+          heroRow = hero;
+        }
+        const isSecret = token.hidden || Boolean(heroRow?.hidden);
+
+        if (role !== 'master') {
+          if (token.kind !== 'hero' || isSecret || heroRow?.userId !== userId)
+            throw forbidden('Можно двигать только своего героя');
+
+          const [combat] = await tx.select().from(partyCombats).where(eq(partyCombats.partyId, partyId));
+          if (combat) {
+            if (combat.phase !== 'active' || !combat.currentCombatantId)
+              throw forbidden('В бою можно двигаться только в свой ход');
+            const [current] = await tx
+              .select({ heroId: partyCombatants.heroId })
+              .from(partyCombatants)
+              .where(eq(partyCombatants.id, combat.currentCombatantId));
+            if (current?.heroId !== token.heroId) throw forbidden('В бою можно двигаться только в свой ход');
+          }
+
+          // Visible tokens on the same map block the cell; hidden tokens stay invisible to players.
+          const [siblings, heroes] = await Promise.all([
+            tx.select().from(mapTokens).where(eq(mapTokens.mapId, token.mapId)),
+            tx.select({ id: partyHeroes.id, hidden: partyHeroes.hidden }).from(partyHeroes).where(eq(partyHeroes.partyId, partyId)),
+          ]);
+          const hiddenHeroes = new Set(heroes.filter((h) => h.hidden).map((h) => h.id));
+          const others = siblings
+            .filter((s) => s.id !== token.id && !s.hidden && !(s.heroId && hiddenHeroes.has(s.heroId)))
+            .map((s) => ({ x: s.x, y: s.y, size: s.size }));
+          if (!canStand({ x: input.x, y: input.y, size: token.size }, others, columns, rows))
+            throw conflictError('Клетка занята');
+        }
+
+        const [updated] = await tx
+          .update(mapTokens)
+          .set({ x: input.x, y: input.y })
+          .where(eq(mapTokens.id, tokenId))
+          .returning();
+
+        const walk =
+          input.path && input.path.length > 0
+            ? input.path
+            : straightPath({ x: token.x, y: token.y }, { x: input.x, y: input.y });
+        const notify = isSecret
+          ? members.filter((m) => m.role === 'master').map((m) => m.userId)
+          : members.map((m) => m.userId);
+        return { dto: tokenDto(updated!), audience: notify, path: walk };
+      },
+      { event: 'none' },
+    );
+
+    this.access.publish(audience, {
+      type: 'map.token',
+      partyId,
+      mapId: dto.mapId,
+      tokenId: dto.id,
+      x: dto.x,
+      y: dto.y,
+      path,
+    });
+    return dto;
+  }
+
+  /** Moves one token or a selected group onto another map, landing on its entry (or middle) with relative positions kept. */
+  transferTokens(userId: string, partyId: string, input: TransferTokens): Promise<MapTokenDto[]> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const [target] = await tx
+          .select()
+          .from(partyMaps)
+          .where(and(eq(partyMaps.id, input.targetMapId), eq(partyMaps.partyId, partyId)));
+        if (!target) throw mapNotFound();
+
+        const rows = await tx
+          .select()
+          .from(mapTokens)
+          .where(and(eq(mapTokens.partyId, partyId), inArray(mapTokens.id, input.tokenIds)));
+        if (rows.length === 0) throw tokenNotFound();
+
+        const { columns, rows: mapRows } = mapCells(target, target.grid);
+        const anchor = target.entry ?? { x: Math.floor(columns / 2), y: Math.floor(mapRows / 2) };
+        const minX = Math.min(...rows.map((r) => r.x));
+        const minY = Math.min(...rows.map((r) => r.y));
+
+        const moved: MapTokenDto[] = [];
+        for (const row of rows) {
+          const placed = clampToGrid(anchor.x + (row.x - minX), anchor.y + (row.y - minY), row.size, columns, mapRows);
+          const [updated] = await tx
+            .update(mapTokens)
+            .set({ mapId: target.id, x: placed.x, y: placed.y, size: placed.size })
+            .where(eq(mapTokens.id, row.id))
+            .returning();
+          moved.push(tokenDto(updated!));
+        }
+        return moved;
+      },
+      MAPS_EVENT,
+    );
+  }
+
+  removeToken(userId: string, partyId: string, tokenId: string): Promise<void> {
+    return this.access.change(
+      userId,
+      partyId,
+      'master',
+      async ({ tx }) => {
+        const removed = await tx
+          .delete(mapTokens)
+          .where(and(eq(mapTokens.id, tokenId), eq(mapTokens.partyId, partyId)))
+          .returning({ id: mapTokens.id });
+        if (removed.length === 0) throw tokenNotFound();
       },
       MAPS_EVENT,
     );

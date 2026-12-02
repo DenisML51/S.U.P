@@ -48,8 +48,9 @@ export interface BoardPing {
   by: string;
 }
 
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 3;
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM_FLOOR = 6;
+const MAX_ZOOM_CEIL = 12;
 const WASD: Record<string, [number, number]> = {
   KeyW: [0, -1],
   KeyS: [0, 1],
@@ -69,8 +70,27 @@ interface Camera {
 
 type Gesture =
   | { kind: 'pan'; startX: number; startY: number; camX: number; camY: number; moved: boolean }
-  | { kind: 'token'; id: string; from: Cell; grabX: number; grabY: number; px: number; py: number; target: Cell; overMap: string | null; cx: number; cy: number }
+  | { kind: 'marquee'; startX: number; startY: number; curX: number; curY: number }
+  | { kind: 'caliper-move'; startWorldX: number; startWorldY: number; startOffsetX: number; startOffsetY: number; startCaliper: Cell }
+  | { kind: 'caliper-scale'; anchorX: number; anchorY: number; span: number }
+  | {
+      kind: 'token';
+      id: string;
+      /** Tokens carried if dropped onto another map in the shelf (either the selected group or just `id`). */
+      group: string[];
+      from: Cell;
+      grabX: number;
+      grabY: number;
+      px: number;
+      py: number;
+      target: Cell;
+      overMap: string | null;
+      cx: number;
+      cy: number;
+    }
   | { kind: 'ruler'; from: Cell; to: Cell };
+
+const mod = (n: number, m: number) => ((n % m) + m) % m;
 
 /**
  * The map as a board: the picture with its grid, tokens and marks on it, moved with the hand and
@@ -94,9 +114,18 @@ export const MapBoard: React.FC<{
   /** Speed left this turn, ft: a longer walk is refused (`undefined`: no limit). */
   speedLeft?: (tokenId: string) => number | undefined;
   onMove: (tokenId: string, to: Cell, path: Cell[]) => void;
-  onTransfer?: (tokenId: string, mapId: string) => void;
+  onTransfer?: (tokenIds: string[], mapId: string) => void;
   onDragOverMap?: (mapId: string | null) => void;
   onPing?: (at: { x: number; y: number }) => void;
+  /** Controlled selection of tokens (multi-select for group transfer and inspection). */
+  selectedIds?: string[];
+  onSelectionChange?: (ids: string[]) => void;
+  /** When true, dragging empty space draws a selection box instead of panning (Ctrl+drag always boxes for master). */
+  selectBox?: boolean;
+  /** External drag-and-drop from the master's roster panel onto a grid cell. */
+  onDropItem?: (payload: string, cell: Cell) => void;
+  /** Interactive 3×3 on-map grid caliper: drag to shift offset, drag corner to resize cell. */
+  alignGrid?: { onChange: (patch: Partial<GridSettings>) => void; onDone: () => void } | null;
   /** Bumped to fly the camera to a token. */
   focus?: { tokenId: string; nonce: number } | null;
   /** A click on the map (not a drag): the cell under it, if it is on the grid. */
@@ -118,6 +147,11 @@ export const MapBoard: React.FC<{
   onTransfer,
   onDragOverMap,
   onPing,
+  selectedIds,
+  onSelectionChange,
+  selectBox = false,
+  onDropItem,
+  alignGrid = null,
   focus,
   onCellClick,
   children,
@@ -125,8 +159,22 @@ export const MapBoard: React.FC<{
 }) => {
   const viewport = useRef<HTMLDivElement>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 0.6 });
+  const [zooming, setZooming] = useState(false);
+  const zoomTimer = useRef<number | undefined>(undefined);
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const maxZoom = Math.max(MAX_ZOOM_FLOOR, Math.min(MAX_ZOOM_CEIL, Math.ceil(280 / Math.max(16, grid.cell))));
+  const [internalSelected, setInternalSelected] = useState<string[]>([]);
+  const [dropCell, setDropCell] = useState<Cell | null>(null);
+  const [caliperCell, setCaliperCell] = useState<Cell>({ x: 0, y: 0 });
+  const selectedList = selectedIds ?? internalSelected;
+  const setSelectedList = useCallback(
+    (next: string[]) => {
+      if (selectedIds === undefined) setInternalSelected(next);
+      onSelectionChange?.(next);
+    },
+    [selectedIds, onSelectionChange],
+  );
+  const primarySelected = selectedList.length === 1 ? selectedList[0]! : null;
   const columns = Math.max(1, Math.floor((width - grid.offsetX) / grid.cell));
   const rows = Math.max(1, Math.floor((height - grid.offsetY) / grid.cell));
 
@@ -149,12 +197,13 @@ export const MapBoard: React.FC<{
     [tokens],
   );
 
-  // The camera starts on the middle of the map.
+  // Stretch the map to fill the viewport cleanly on open (no black margins).
   useLayoutEffect(() => {
     const rect = viewport.current?.getBoundingClientRect();
     if (!rect) return;
-    const zoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(rect.width / width, rect.height / height) * 1.1));
+    const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, Math.max(rect.width / width, rect.height / height)));
     setCamera({ zoom, x: (rect.width - width * zoom) / 2, y: (rect.height - height * zoom) / 2 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, height]);
 
   const centerOn = useCallback(
@@ -183,14 +232,20 @@ export const MapBoard: React.FC<{
       const rect = element.getBoundingClientRect();
       const sx = event.clientX - rect.left;
       const sy = event.clientY - rect.top;
+      setZooming(true);
+      window.clearTimeout(zoomTimer.current);
+      zoomTimer.current = window.setTimeout(() => setZooming(false), 140);
       setCamera((c) => {
-        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, c.zoom * Math.exp(-event.deltaY * 0.0015)));
+        const zoom = Math.min(maxZoom, Math.max(MIN_ZOOM, c.zoom * Math.exp(-event.deltaY * 0.0015)));
         return { zoom, x: sx - ((sx - c.x) / c.zoom) * zoom, y: sy - ((sy - c.y) / c.zoom) * zoom };
       });
     };
     element.addEventListener('wheel', onWheel, { passive: false });
-    return () => element.removeEventListener('wheel', onWheel);
-  }, []);
+    return () => {
+      element.removeEventListener('wheel', onWheel);
+      window.clearTimeout(zoomTimer.current);
+    };
+  }, [maxZoom]);
 
   const tryStep = useCallback(
     (id: string, dx: number, dy: number) => {
@@ -205,21 +260,75 @@ export const MapBoard: React.FC<{
     [tokens, speedLeft, grid.feetPerCell, viewer, others, columns, rows, onMove],
   );
 
+  // Place the 3×3 caliper in the middle of the current viewport when alignment mode opens.
+  const aligningActive = Boolean(alignGrid);
+  const caliperSpan = Math.max(1, Math.min(3, columns, rows));
+  useEffect(() => {
+    if (!aligningActive) return;
+    const rect = viewport.current?.getBoundingClientRect();
+    if (!rect) return;
+    const centerWx = (rect.width / 2 - camera.x) / camera.zoom;
+    const centerWy = (rect.height / 2 - camera.y) / camera.zoom;
+    const cx = Math.floor((centerWx - grid.offsetX) / grid.cell) - Math.floor(caliperSpan / 2);
+    const cy = Math.floor((centerWy - grid.offsetY) / grid.cell) - Math.floor(caliperSpan / 2);
+    setCaliperCell({
+      x: Math.max(0, Math.min(Math.max(0, columns - caliperSpan), cx)),
+      y: Math.max(0, Math.min(Math.max(0, rows - caliperSpan), cy)),
+    });
+    // Only position when alignment mode turns on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aligningActive]);
+
+  // Arrow keys & +/- nudge the grid while aligning; Enter/Escape exits alignment mode.
+  useEffect(() => {
+    if (!alignGrid) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable]')) return;
+      const step = event.shiftKey ? 5 : 1;
+      if (event.key === 'Escape' || event.key === 'Enter') {
+        event.preventDefault();
+        alignGrid.onDone();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        alignGrid.onChange({ offsetX: mod(grid.offsetX - step, grid.cell) });
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        alignGrid.onChange({ offsetX: mod(grid.offsetX + step, grid.cell) });
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        alignGrid.onChange({ offsetY: mod(grid.offsetY - step, grid.cell) });
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        alignGrid.onChange({ offsetY: mod(grid.offsetY + step, grid.cell) });
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        const maxCell = Math.min(512, width, height);
+        alignGrid.onChange({ cell: Math.min(maxCell, grid.cell + step) });
+      } else if (event.key === '-') {
+        event.preventDefault();
+        alignGrid.onChange({ cell: Math.max(16, grid.cell - step) });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [alignGrid, grid.cell, grid.offsetX, grid.offsetY, height, width]);
+
   // WASD / QEZC: a step of the selected token, or the camera.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.closest('input, textarea, select, [contenteditable]') || event.ctrlKey || event.metaKey || event.altKey)) return;
       const step = WASD[event.code];
-      if (event.code === 'Escape') setSelected(null);
+      if (event.code === 'Escape') setSelectedList([]);
       if (!step) return;
       event.preventDefault();
-      if (selected) tryStep(selected, step[0], step[1]);
+      if (primarySelected) tryStep(primarySelected, step[0], step[1]);
       else if (Math.abs(step[0]) + Math.abs(step[1]) === 1) setCamera((c) => ({ ...c, x: c.x - step[0] * 80, y: c.y - step[1] * 80 }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selected, tryStep]);
+  }, [primarySelected, setSelectedList, tryStep]);
 
   const onViewportDown = (event: React.PointerEvent) => {
     if (event.button !== 0 || gesture) return;
@@ -234,13 +343,25 @@ export const MapBoard: React.FC<{
       setGesture({ kind: 'ruler', from, to: from });
       return;
     }
+    if (viewer === 'master' && (selectBox || event.ctrlKey || event.metaKey)) {
+      setGesture({ kind: 'marquee', startX: world.x, startY: world.y, curX: world.x, curY: world.y });
+      return;
+    }
     setGesture({ kind: 'pan', startX: event.clientX, startY: event.clientY, camX: camera.x, camY: camera.y, moved: false });
   };
 
   const onTokenDown = (token: BoardToken) => (event: React.PointerEvent) => {
-    if (event.button !== 0 || event.altKey || event.shiftKey) return;
+    if (event.button !== 0 || event.altKey) return;
     event.stopPropagation();
-    setSelected(token.id);
+    if (event.shiftKey && viewer === 'master') {
+      const next = selectedList.includes(token.id)
+        ? selectedList.filter((id) => id !== token.id)
+        : [...selectedList, token.id];
+      setSelectedList(next);
+      return;
+    }
+    const group = selectedList.includes(token.id) && selectedList.length > 1 ? selectedList : [token.id];
+    if (!selectedList.includes(token.id)) setSelectedList([token.id]);
     if (!token.movable) return;
     viewport.current!.setPointerCapture(event.pointerId);
     const world = toWorld(event.clientX, event.clientY);
@@ -249,6 +370,7 @@ export const MapBoard: React.FC<{
     setGesture({
       kind: 'token',
       id: token.id,
+      group,
       from: { x: token.x, y: token.y },
       grabX: world.x - left,
       grabY: world.y - top,
@@ -258,6 +380,33 @@ export const MapBoard: React.FC<{
       overMap: null,
       cx: event.clientX,
       cy: event.clientY,
+    });
+  };
+
+  const onCaliperMoveDown = (event: React.PointerEvent) => {
+    if (event.button !== 0 || !alignGrid) return;
+    event.stopPropagation();
+    viewport.current!.setPointerCapture(event.pointerId);
+    const world = toWorld(event.clientX, event.clientY);
+    setGesture({
+      kind: 'caliper-move',
+      startWorldX: world.x,
+      startWorldY: world.y,
+      startOffsetX: grid.offsetX,
+      startOffsetY: grid.offsetY,
+      startCaliper: caliperCell,
+    });
+  };
+
+  const onCaliperScaleDown = (event: React.PointerEvent) => {
+    if (event.button !== 0 || !alignGrid) return;
+    event.stopPropagation();
+    viewport.current!.setPointerCapture(event.pointerId);
+    setGesture({
+      kind: 'caliper-scale',
+      anchorX: grid.offsetX + caliperCell.x * grid.cell,
+      anchorY: grid.offsetY + caliperCell.y * grid.cell,
+      span: caliperSpan,
     });
   };
 
@@ -271,6 +420,39 @@ export const MapBoard: React.FC<{
       return;
     }
     const world = toWorld(event.clientX, event.clientY);
+    if (gesture.kind === 'caliper-move') {
+      if (!alignGrid) return;
+      const totalX = gesture.startOffsetX + Math.round(world.x - gesture.startWorldX);
+      const totalY = gesture.startOffsetY + Math.round(world.y - gesture.startWorldY);
+      const offsetX = mod(totalX, grid.cell);
+      const offsetY = mod(totalY, grid.cell);
+      const shiftX = Math.floor(totalX / grid.cell);
+      const shiftY = Math.floor(totalY / grid.cell);
+      setCaliperCell({
+        x: Math.max(0, Math.min(Math.max(0, columns - caliperSpan), gesture.startCaliper.x + shiftX)),
+        y: Math.max(0, Math.min(Math.max(0, rows - caliperSpan), gesture.startCaliper.y + shiftY)),
+      });
+      alignGrid.onChange({ offsetX, offsetY });
+      return;
+    }
+    if (gesture.kind === 'caliper-scale') {
+      if (!alignGrid) return;
+      const maxCell = Math.min(512, width, height);
+      const rawSpan = Math.max(world.x - gesture.anchorX, world.y - gesture.anchorY);
+      const cell = Math.max(16, Math.min(maxCell, Math.round(rawSpan / gesture.span)));
+      const offsetX = mod(Math.round(gesture.anchorX), cell);
+      const offsetY = mod(Math.round(gesture.anchorY), cell);
+      setCaliperCell({
+        x: Math.max(0, Math.round((gesture.anchorX - offsetX) / cell)),
+        y: Math.max(0, Math.round((gesture.anchorY - offsetY) / cell)),
+      });
+      alignGrid.onChange({ cell, offsetX, offsetY });
+      return;
+    }
+    if (gesture.kind === 'marquee') {
+      setGesture({ ...gesture, curX: world.x, curY: world.y });
+      return;
+    }
     if (gesture.kind === 'ruler') {
       setGesture({ ...gesture, to: cellAt(world.x, world.y) });
       return;
@@ -288,17 +470,31 @@ export const MapBoard: React.FC<{
   const onPointerUp = () => {
     if (!gesture) return;
     if (gesture.kind === 'pan' && !gesture.moved) {
-      setSelected(null);
+      setSelectedList([]);
       if (onCellClick) {
         const world = toWorld(gesture.startX, gesture.startY);
         const cell = cellAt(world.x, world.y);
         if (cell.x >= 0 && cell.y >= 0 && cell.x < columns && cell.y < rows) onCellClick(cell);
       }
     }
+    if (gesture.kind === 'marquee') {
+      const x1 = Math.min(gesture.startX, gesture.curX);
+      const y1 = Math.min(gesture.startY, gesture.curY);
+      const x2 = Math.max(gesture.startX, gesture.curX);
+      const y2 = Math.max(gesture.startY, gesture.curY);
+      const picked = tokens
+        .filter((t) => {
+          const cx = grid.offsetX + (t.x + t.size / 2) * grid.cell;
+          const cy = grid.offsetY + (t.y + t.size / 2) * grid.cell;
+          return cx >= x1 && cx <= x2 && cy >= y1 && cy <= y2;
+        })
+        .map((t) => t.id);
+      setSelectedList(picked);
+    }
     if (gesture.kind === 'token') {
       onDragOverMap?.(null);
       const token = tokens.find((t) => t.id === gesture.id);
-      if (gesture.overMap && onTransfer) onTransfer(gesture.id, gesture.overMap);
+      if (gesture.overMap && onTransfer) onTransfer(gesture.group, gesture.overMap);
       else if (token && moveAllowed(gesture, token)) onMove(gesture.id, gesture.target, straightPath(gesture.from, gesture.target));
     }
     setGesture(null);
@@ -318,20 +514,45 @@ export const MapBoard: React.FC<{
   const ok = dragged && draggedToken ? moveAllowed(dragged, draggedToken) || (dragged.target.x === dragged.from.x && dragged.target.y === dragged.from.y) : true;
   const feet = path ? pathFeet(path, grid.feetPerCell) : 0;
   const ruler = gesture?.kind === 'ruler' ? gesture : null;
+  const marquee = gesture?.kind === 'marquee' ? gesture : null;
   const center = (c: Cell, size = 1) => ({
     x: grid.offsetX + (c.x + size / 2) * grid.cell,
     y: grid.offsetY + (c.y + size / 2) * grid.cell,
   });
+
+  const onDragOver = (event: React.DragEvent) => {
+    if (!onDropItem) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    const world = toWorld(event.clientX, event.clientY);
+    const cell = cellAt(world.x, world.y);
+    if (cell.x >= 0 && cell.y >= 0 && cell.x < columns && cell.y < rows) setDropCell(cell);
+    else setDropCell(null);
+  };
+
+  const onDrop = (event: React.DragEvent) => {
+    if (!onDropItem) return;
+    event.preventDefault();
+    const cell = dropCell;
+    setDropCell(null);
+    const payload = event.dataTransfer.getData('application/x-itd-token');
+    if (payload && cell) onDropItem(payload, cell);
+  };
 
   return (
     <div
       ref={viewport}
       className={`ui-board ${className ?? ''}`}
       data-gesture={gesture?.kind}
+      data-zooming={zooming ? '' : undefined}
+      data-aligning={alignGrid ? '' : undefined}
       onPointerDown={onViewportDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDropCell(null)}
+      onDrop={onDrop}
       onContextMenu={(event) => event.preventDefault()}
     >
       <div
@@ -353,6 +574,33 @@ export const MapBoard: React.FC<{
               boxShadow: `inset -${grid.thickness}px -${grid.thickness}px 0 ${grid.color}`,
             }}
           />
+        )}
+        {alignGrid && (
+          <div
+            className="ui-caliper"
+            style={{
+              left: grid.offsetX + caliperCell.x * grid.cell,
+              top: grid.offsetY + caliperCell.y * grid.cell,
+              width: caliperSpan * grid.cell,
+              height: caliperSpan * grid.cell,
+              backgroundSize: `${grid.cell}px ${grid.cell}px`,
+            }}
+            onPointerDown={onCaliperMoveDown}
+            title="Перетащите, чтобы сдвинуть сетку"
+          >
+            <span className="ui-caliper__anchor" aria-hidden />
+            <span className="ui-caliper__badge" style={{ transform: `scale(${1 / camera.zoom})` }}>
+              {caliperSpan}×{caliperSpan} · {grid.cell} px
+            </span>
+            <button
+              type="button"
+              className="ui-caliper__handle"
+              style={{ transform: `translate(50%, 50%) scale(${1 / camera.zoom})` }}
+              onPointerDown={onCaliperScaleDown}
+              aria-label="Изменить размер клетки"
+              title="Потяните, чтобы подогнать размер клетки"
+            />
+          </div>
         )}
         {children}
         {path && path.length > 1 && (
@@ -400,6 +648,42 @@ export const MapBoard: React.FC<{
               {mark.kind === 'icon' ? <GameIcon name={mark.icon} kind="item" /> : mark.text}
             </div>
           ))}
+        {dropCell && (
+          <div
+            className="ui-board__target"
+            data-ok=""
+            style={{
+              left: grid.offsetX + dropCell.x * grid.cell,
+              top: grid.offsetY + dropCell.y * grid.cell,
+              width: grid.cell,
+              height: grid.cell,
+            }}
+          />
+        )}
+        {marquee && (
+          <div
+            className="ui-board__marquee"
+            style={{
+              left: Math.min(marquee.startX, marquee.curX),
+              top: Math.min(marquee.startY, marquee.curY),
+              width: Math.abs(marquee.curX - marquee.startX),
+              height: Math.abs(marquee.curY - marquee.startY),
+            }}
+          />
+        )}
+        {pings.map((ping) => (
+          <span key={ping.id} className="ui-ping" style={{ left: ping.x, top: ping.y, '--mark-cell': `${grid.cell}px` } as React.CSSProperties}>
+            <i />
+            <i />
+            <b>{ping.by}</b>
+          </span>
+        ))}
+      </div>
+      {/* Tokens live in their own 1:1 layer (no parent CSS scale), so portraits stay razor-sharp at any zoom. */}
+      <div
+        className="ui-board__tokens"
+        style={{ transform: `translate(${camera.x}px, ${camera.y}px)` }}
+      >
         {tokens
           .filter((token) => viewer === 'master' || !token.hidden)
           .map((token) => {
@@ -411,29 +695,23 @@ export const MapBoard: React.FC<{
               <MapToken
                 key={id}
                 {...face}
-                cell={grid.cell}
+                cell={grid.cell * camera.zoom}
                 viewer={viewer}
-                selected={selected === id}
+                selected={selectedList.includes(id)}
                 dragging={isDragged}
                 carried={isDragged && !!dragged?.overMap}
                 className={movable ? 'ui-token--movable' : undefined}
-                style={{ transform: `translate(${left}px, ${top}px)` }}
+                style={{ transform: `translate(${left * camera.zoom}px, ${top * camera.zoom}px)` }}
                 onPointerDown={onTokenDown(token)}
               />
             );
           })}
-        {pings.map((ping) => (
-          <span key={ping.id} className="ui-ping" style={{ left: ping.x, top: ping.y, '--mark-cell': `${grid.cell}px` } as React.CSSProperties}>
-            <i />
-            <i />
-            <b>{ping.by}</b>
-          </span>
-        ))}
       </div>
       {dragged?.overMap && draggedToken && (
         // Over the shelf the board clips the token: a small copy is carried under the hand instead.
         <div className="ui-board__carry" style={{ left: dragged.cx, top: dragged.cy }} aria-hidden>
           <MapToken {...draggedToken} size={1} cell={52} viewer={viewer} dragging />
+          {dragged.group.length > 1 && <span className="ui-board__carry-count">×{dragged.group.length}</span>}
         </div>
       )}
       <div className="ui-board__zoom" aria-hidden>

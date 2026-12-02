@@ -165,8 +165,9 @@ export const MapKit: React.FC = () => {
   );
 
   const onTransfer = useCallback(
-    (id: string, mapId: string) => {
-      if (viewer !== 'master' || mapId === openId) return;
+    (ids: string[], mapId: string) => {
+      const id = ids[0];
+      if (!id || viewer !== 'master' || mapId === openId) return;
       const target = maps.find((m) => m.id === mapId)!;
       const columns = Math.floor((target.width - target.grid.offsetX) / target.grid.cell);
       const rows = Math.floor((target.height - target.grid.offsetY) / target.grid.cell);

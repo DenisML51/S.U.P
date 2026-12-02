@@ -57,8 +57,8 @@ const initials = (name: string) =>
     .map((word) => word[0]!.toUpperCase())
     .join('');
 
-/** Circumference of the hit point ring on its 100 × 100 grid (r = 47). */
-const RING = 2 * Math.PI * 47;
+/** Circumference of the thin hit point ring on its 100 × 100 grid (r = 48.5). */
+const RING = 2 * Math.PI * 48.5;
 
 /**
  * A round token on the map: a portrait in the setting's frame, edged in the colour of its side.
@@ -140,12 +140,12 @@ export const MapToken: React.FC<MapTokenProps> = ({
       <span className="ui-token__ring" aria-hidden />
       {showHp && (
         <svg className="ui-token__hp" data-tone={hpTone} viewBox="0 0 100 100" aria-hidden>
-          <circle className="ui-token__hp-track" cx="50" cy="50" r="47" />
+          <circle className="ui-token__hp-track" cx="50" cy="50" r="48.5" />
           <circle
             className="ui-token__hp-fill"
             cx="50"
             cy="50"
-            r="47"
+            r="48.5"
             strokeDasharray={`${RING * hpShare} ${RING}`}
             transform="rotate(-90 50 50)"
           />

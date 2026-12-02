@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import type { CharacterSummary, MapCell, MapGrid, NpcCocStats, NpcDndAttack, TableCheck, TableDie } from '@itd/schema';
+import type {
+  CharacterSummary,
+  MapCell,
+  MapGrid,
+  NpcCocStats,
+  NpcDndAttack,
+  TableCheck,
+  TableDie,
+  TokenCrop,
+} from '@itd/schema';
 import {
   type AnyPgColumn,
   bigint,
@@ -274,6 +283,46 @@ export const partyMaps = pgTable(
   (t) => [index('party_maps_party_id_idx').on(t.partyId, t.position)],
 );
 
+/**
+ * A token standing on a party's map: a hero, an NPC, or a prop without a profile. Unique indexes on
+ * `hero_id` and `npc_id` enforce "one creature, one map" at the database level; deleting a map,
+ * removing a hero from the party or deleting an NPC lifts the token automatically.
+ */
+export const mapTokens = pgTable(
+  'map_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    mapId: uuid('map_id')
+      .notNull()
+      .references(() => partyMaps.id, { onDelete: 'cascade' }),
+    partyId: uuid('party_id')
+      .notNull()
+      .references(() => parties.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['hero', 'npc', 'prop'] }).notNull(),
+    heroId: uuid('hero_id').references(() => partyHeroes.id, { onDelete: 'cascade' }),
+    npcId: uuid('npc_id').references(() => partyNpcs.id, { onDelete: 'cascade' }),
+    x: integer('x').notNull(),
+    y: integer('y').notNull(),
+    size: integer('size').notNull().default(1),
+    hidden: boolean('hidden').notNull().default(false),
+    imageAssetId: uuid('image_asset_id').references(() => assets.id, { onDelete: 'set null' }),
+    crop: jsonb('crop').$type<TokenCrop>(),
+    label: text('label').notNull().default(''),
+    icon: text('icon'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('map_tokens_party_map_idx').on(t.partyId, t.mapId),
+    uniqueIndex('map_tokens_hero_key').on(t.heroId),
+    uniqueIndex('map_tokens_npc_key').on(t.npcId),
+    check('map_tokens_size_range', sql`${t.size} BETWEEN 1 AND 4`),
+    check(
+      'map_tokens_kind_ref',
+      sql`(${t.kind} = 'hero' AND ${t.heroId} IS NOT NULL AND ${t.npcId} IS NULL) OR (${t.kind} = 'npc' AND ${t.npcId} IS NOT NULL AND ${t.heroId} IS NULL) OR (${t.kind} = 'prop' AND ${t.heroId} IS NULL AND ${t.npcId} IS NULL)`,
+    ),
+  ],
+);
+
 /** The party's fight, while one goes on. */
 export const partyCombats = pgTable('party_combats', {
   partyId: uuid('party_id')
@@ -362,3 +411,4 @@ export type CharacterRow = typeof characters.$inferSelect;
 export type PartyRow = typeof parties.$inferSelect;
 export type PartyNpcRow = typeof partyNpcs.$inferSelect;
 export type PartyMapRow = typeof partyMaps.$inferSelect;
+export type MapTokenRow = typeof mapTokens.$inferSelect;

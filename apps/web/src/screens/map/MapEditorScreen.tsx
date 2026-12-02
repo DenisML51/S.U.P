@@ -1,25 +1,39 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-hot-toast';
 import { create } from 'zustand';
-import { MAP_LIMITS, type MapGrid, type PartyMapDto, type PartyDto } from '@itd/schema';
+import {
+  MAP_LIMITS,
+  mapCells,
+  type MapCell,
+  type MapGrid,
+  type NpcDisposition,
+  type PartyDto,
+  type PartyMapDto,
+} from '@itd/schema';
 import { api, assetUrl } from '../../data/api/client';
 import { useNavStore } from '../../store/useNavStore';
 import { useParty } from '../../store/usePartyStore';
 import { reportMapError, useMapStore, usePartyMaps } from '../../store/useMapStore';
+import { useSessionStore } from '../../store/useSessionStore';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { GameIcon } from '../../ui/GameIcon';
 import { IconPrev, IconSettings } from '../../ui/icons';
-import { Button, Field, IconButton, Input, SectionTitle } from '../../ui/primitives';
+import { Button, Field, IconButton, Input, SectionTitle, Tabs } from '../../ui/primitives';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
+import { NpcDialog } from '../party/NpcDialog';
 import { GridSettingsForm, mapPictureProblem, readImageSize } from './GridSettingsForm';
 import { LocationTitle } from './LocationTitle';
 import { MapBoard } from './MapBoard';
+import { MapRosterPanel } from './MapRosterPanel';
 import { MapShelf } from './MapShelf';
+import { TokenInspector } from './TokenInspector';
+import { shelfSummary, toBoardToken, type RosterDragPayload } from './tokenView';
 
 /** Edits of the grid are sent once the hand rests, not on every keystroke. */
 const SAVE_DELAY = 450;
 
-const fileTitle = (file: File) => file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, MAP_LIMITS.name) || 'Новая карта';
+const fileTitle = (file: File) =>
+  file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, MAP_LIMITS.name) || 'Новая карта';
 
 /** Picks an image file, checks it can be a map and uploads it; `null` if cancelled or refused. */
 async function uploadMapPicture(file: File): Promise<{ id: string; width: number; height: number } | null> {
@@ -47,11 +61,13 @@ async function uploadMapPicture(file: File): Promise<{ id: string; width: number
 }
 
 /**
- * The master's maps of a party: the shelf of maps on the left, the open map on the board, its
- * settings on the right — name and title, the grid, the entry point, the picture. Maps are
- * prepared between sessions too; players do not see this screen.
+ * The master's maps of a party: the shelf of maps on the left, the open map with tokens on the
+ * board, and the right panel with two tabs — Roster & Token inspector, and Map & Grid settings.
  */
-export const MapEditorScreen: React.FC<{ partyId: string; onOpenSettings: () => void }> = ({ partyId, onOpenSettings }) => {
+export const MapEditorScreen: React.FC<{ partyId: string; onOpenSettings: () => void }> = ({
+  partyId,
+  onOpenSettings,
+}) => {
   const party = useParty(partyId);
   const go = useNavStore((s) => s.go);
   useDocumentSetting(party?.setting ?? 'service');
@@ -77,18 +93,31 @@ export const MapEditorScreen: React.FC<{ partyId: string; onOpenSettings: () => 
   return <Editor party={party} onBack={back} onOpenSettings={onOpenSettings} />;
 };
 
-const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: () => void }> = ({ party, onBack, onOpenSettings }) => {
+const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: () => void }> = ({
+  party,
+  onBack,
+  onOpenSettings,
+}) => {
   const maps = usePartyMaps(party.id);
   const failed = useMapStore((s) => s.failed[party.id]);
-  // Actions of the store never change: no need to subscribe to it for them.
+  const userId = useSessionStore((s) => s.user?.id);
   const store = useMapStore.getState();
+
   const [openId, setOpenId] = useState<string | null>(null);
+  const [panelTab, setPanelTab] = useState<'tokens' | 'map'>('tokens');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectBox, setSelectBox] = useState(false);
+  const [dropMapId, setDropMapId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ tokenId: string; nonce: number } | null>(null);
   const [title, setTitle] = useState<{ map: PartyMapDto; nonce: number } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [npcDialog, setNpcDialog] = useState<{ disposition: NpcDisposition } | null>(null);
   const newFile = useRef<HTMLInputElement>(null);
 
-  // The open map: the chosen one while it exists, else the first.
   const open = maps?.find((m) => m.id === openId) ?? maps?.[0] ?? null;
+
+  // Clear selection when switching maps.
+  useEffect(() => setSelectedIds([]), [open?.id]);
 
   const addMap = async (file: File) => {
     if ((maps?.length ?? 0) >= MAP_LIMITS.perParty) {
@@ -101,7 +130,7 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     if (map) setOpenId(map.id);
   };
 
-  const move = (map: PartyMapDto, by: -1 | 1) => {
+  const moveMapOrder = (map: PartyMapDto, by: -1 | 1) => {
     if (!maps) return;
     const ids = maps.map((m) => m.id);
     const from = ids.indexOf(map.id);
@@ -110,6 +139,65 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
     [ids[from], ids[to]] = [ids[to]!, ids[from]!];
     void store.reorder(party.id, ids);
   };
+
+  const placeAt = useCallback(
+    async (payload: RosterDragPayload, cell?: MapCell) => {
+      if (!open) return;
+      const { columns, rows } = mapCells(open, open.grid);
+      const size = payload.kind === 'prop' ? Math.min(payload.size ?? 1, columns, rows) : 1;
+      const anchor = cell ?? open.entry ?? { x: Math.floor(columns / 2), y: Math.floor(rows / 2) };
+      const x = Math.max(0, Math.min(columns - size, anchor.x));
+      const y = Math.max(0, Math.min(rows - size, anchor.y));
+      const created = await store.placeToken(
+        party.id,
+        open.id,
+        payload.kind === 'hero'
+          ? { kind: 'hero', heroId: payload.heroId, x, y }
+          : payload.kind === 'npc'
+            ? { kind: 'npc', npcId: payload.npcId, x, y }
+            : { kind: 'prop', label: payload.label, icon: payload.icon, size, x, y },
+      );
+      if (created) {
+        setSelectedIds([created.id]);
+        setFocus({ tokenId: created.id, nonce: Date.now() });
+      }
+    },
+    [open, party.id, store],
+  );
+
+  const onDropItem = useCallback(
+    (raw: string, cell: MapCell) => {
+      try {
+        const payload = JSON.parse(raw) as RosterDragPayload;
+        void placeAt(payload, cell);
+      } catch {
+        // Ignore unrelated drags.
+      }
+    },
+    [placeAt],
+  );
+
+  const onTransfer = useCallback(
+    async (tokenIds: string[], targetMapId: string) => {
+      if (!open || targetMapId === open.id || tokenIds.length === 0) return;
+      const moved = await store.transferTokens(party.id, tokenIds, targetMapId);
+      if (moved && moved.length > 0) {
+        const target = maps?.find((m) => m.id === targetMapId);
+        toast.success(
+          moved.length === 1
+            ? `Фишка перенесена на «${target?.name ?? 'карту'}»`
+            : `Перенесено фишек: ${moved.length} → «${target?.name ?? 'карту'}»`,
+        );
+        setSelectedIds([]);
+      }
+    },
+    [maps, open, party.id, store],
+  );
+
+  const selectedTokens = useMemo(
+    () => (open ? open.tokens.filter((t) => selectedIds.includes(t.id)) : []),
+    [open, selectedIds],
+  );
 
   return (
     <SettingScope setting={party.setting} className="flex h-screen flex-col overflow-hidden bg-bg">
@@ -120,9 +208,19 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         <h1 className="ui-display truncate text-lg">Карты · {party.name}</h1>
         <span className="flex-1" />
         {open && (
-          <Button size="sm" onClick={() => setTitle({ map: open, nonce: Date.now() })}>
-            Показать титр
-          </Button>
+          <>
+            <Button
+              size="sm"
+              variant={selectBox ? 'primary' : 'ghost'}
+              onClick={() => setSelectBox((v) => !v)}
+              title="Выделение группы фишек рамкой (также Ctrl+перетаскивание и Shift+клик)"
+            >
+              Рамка{selectedIds.length > 1 ? ` (${selectedIds.length})` : ''}
+            </Button>
+            <Button size="sm" onClick={() => setTitle({ map: open, nonce: Date.now() })}>
+              Показать титр
+            </Button>
+          </>
         )}
         <IconButton label="Настройки" onClick={onOpenSettings}>
           <IconSettings width={20} height={20} />
@@ -153,28 +251,91 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
             maps={maps.map((m) => ({
               id: m.id,
               name: m.name,
-              thumb: m.imageAssetId ? <img src={assetUrl(m.imageAssetId)} alt="" loading="lazy" /> : <span className="ui-shelf__missing">нет картинки</span>,
-              heroes: [],
-              others: 0,
+              thumb: m.imageAssetId ? (
+                <img src={assetUrl(m.imageAssetId)} alt="" loading="lazy" />
+              ) : (
+                <span className="ui-shelf__missing">нет картинки</span>
+              ),
+              ...shelfSummary(m, party),
             }))}
             openId={open!.id}
+            dropId={dropMapId}
             onOpen={setOpenId}
             onAdd={maps.length < MAP_LIMITS.perParty ? () => newFile.current?.click() : undefined}
           />
-          <MapCanvas key={open!.id} partyId={party.id} map={open!} />
-          <MapSettings
-            key={`settings-${open!.id}`}
-            partyId={party.id}
+          <MapCanvas
+            key={open!.id}
+            party={party}
             map={open!}
-            index={maps.indexOf(open!)}
-            total={maps.length}
-            onMove={(by) => move(open!, by)}
-            onDuplicate={async () => {
-              const copy = await store.duplicate(party.id, open!.id);
-              if (copy) setOpenId(copy.id);
-            }}
-            onDelete={() => setConfirmDelete(true)}
+            userId={userId}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            selectBox={selectBox}
+            focus={focus}
+            onDragOverMap={setDropMapId}
+            onTransfer={(ids, targetId) => void onTransfer(ids, targetId)}
+            onDropItem={onDropItem}
           />
+          <aside className="ui-scroll flex w-[21rem] shrink-0 flex-col gap-4 overflow-y-auto border-l border-line/70 bg-surface/90 px-4 py-4">
+            <Tabs
+              label="Панель карты"
+              value={panelTab}
+              onChange={(v) => setPanelTab(v as 'tokens' | 'map')}
+              items={[
+                { id: 'tokens', label: 'Фишки' },
+                { id: 'map', label: 'Карта' },
+              ]}
+            />
+            {panelTab === 'tokens' ? (
+              <div className="flex flex-col gap-4">
+                {selectedTokens.length === 1 && (
+                  <TokenInspector
+                    party={party}
+                    token={selectedTokens[0]!}
+                    onRemoved={() => setSelectedIds([])}
+                  />
+                )}
+                {selectedTokens.length > 1 && (
+                  <section className="flex flex-col gap-2 rounded border border-line/70 bg-inset/50 p-3">
+                    <div className="text-xs font-medium text-ink">Выделено фишек: {selectedTokens.length}</div>
+                    <p className="text-xs text-ink-faint">
+                      Перетащите любую из выделенных фишек на миниатюру другой карты слева — группа перенесётся с
+                      сохранением построения.
+                    </p>
+                    <Button size="sm" variant="ghost" className="self-start" onClick={() => setSelectedIds([])}>
+                      Снять выделение
+                    </Button>
+                  </section>
+                )}
+                <MapRosterPanel
+                  party={party}
+                  maps={maps}
+                  openMap={open!}
+                  onPlace={(payload) => void placeAt(payload)}
+                  onFocusToken={(mapId, tokenId) => {
+                    if (mapId !== open!.id) setOpenId(mapId);
+                    setSelectedIds([tokenId]);
+                    setFocus({ tokenId, nonce: Date.now() });
+                  }}
+                  onCreateNpc={(disposition) => setNpcDialog({ disposition })}
+                />
+              </div>
+            ) : (
+              <MapSettings
+                key={`settings-${open!.id}`}
+                partyId={party.id}
+                map={open!}
+                index={maps.indexOf(open!)}
+                total={maps.length}
+                onMove={(by) => moveMapOrder(open!, by)}
+                onDuplicate={async () => {
+                  const copy = await store.duplicate(party.id, open!.id);
+                  if (copy) setOpenId(copy.id);
+                }}
+                onDelete={() => setConfirmDelete(true)}
+              />
+            )}
+          </aside>
         </div>
       )}
 
@@ -191,6 +352,16 @@ const Editor: React.FC<{ party: PartyDto; onBack: () => void; onOpenSettings: ()
         }}
         onCancel={() => setConfirmDelete(false)}
       />
+      {npcDialog && (
+        <NpcDialog
+          open
+          partyId={party.id}
+          setting={party.setting}
+          coc={party.rules === 'coc7'}
+          disposition={npcDialog.disposition}
+          onClose={() => setNpcDialog(null)}
+        />
+      )}
       {title && (
         <LocationTitle
           key={title.nonce}
@@ -224,13 +395,72 @@ const EmptyMaps: React.FC<{ onAdd: () => void }> = ({ onAdd }) => (
  * The board of the open map. The grid shown is the one being edited (the store's, or a draft while
  * it is sent); a click on a cell while choosing the entry sets it.
  */
-const MapCanvas: React.FC<{ partyId: string; map: PartyMapDto }> = ({ partyId, map }) => {
+const MapCanvas: React.FC<{
+  party: PartyDto;
+  map: PartyMapDto;
+  userId: string | undefined;
+  selectedIds: string[];
+  onSelectionChange: (ids: string[]) => void;
+  selectBox: boolean;
+  focus: { tokenId: string; nonce: number } | null;
+  onDragOverMap: (mapId: string | null) => void;
+  onTransfer: (tokenIds: string[], mapId: string) => void;
+  onDropItem: (payload: string, cell: MapCell) => void;
+}> = ({
+  party,
+  map,
+  userId,
+  selectedIds,
+  onSelectionChange,
+  selectBox,
+  focus,
+  onDragOverMap,
+  onTransfer,
+  onDropItem,
+}) => {
   const draft = useGridDraft((s) => s.drafts[map.id]);
   const picking = useGridDraft((s) => s.picking === map.id);
   const setPicking = useGridDraft((s) => s.setPicking);
+  const aligning = useGridDraft((s) => s.aligning === map.id);
+  const setAligning = useGridDraft((s) => s.setAligning);
+  const setDraft = useGridDraft((s) => s.setDraft);
   const update = useMapStore((s) => s.update);
+  const moveToken = useMapStore((s) => s.moveToken);
   const grid = draft ?? map.grid;
   const entry = map.entry;
+  const alignTimer = useRef<number | undefined>(undefined);
+
+  const onAlignChange = useCallback(
+    (patch: Partial<MapGrid>) => {
+      const current = useGridDraft.getState().drafts[map.id] ?? map.grid;
+      const next: MapGrid = { ...current, ...patch, visible: true };
+      setDraft(map.id, next);
+      window.clearTimeout(alignTimer.current);
+      alignTimer.current = window.setTimeout(async () => {
+        await update(party.id, map.id, { grid: next });
+        setDraft(map.id, null);
+      }, SAVE_DELAY);
+    },
+    [map.grid, map.id, party.id, setDraft, update],
+  );
+
+  const onAlignDone = useCallback(() => {
+    setAligning(null);
+    window.clearTimeout(alignTimer.current);
+    const waiting = useGridDraft.getState().drafts[map.id];
+    if (waiting) void update(party.id, map.id, { grid: waiting }).finally(() => setDraft(map.id, null));
+  }, [map.id, party.id, setAligning, setDraft, update]);
+
+  useEffect(() => () => window.clearTimeout(alignTimer.current), []);
+
+  const tokens = useMemo(
+    () => map.tokens.flatMap((t) => {
+      const view = toBoardToken(t, party, 'master', userId);
+      return view ? [view] : [];
+    }),
+    [map.tokens, party, userId],
+  );
+
   return (
     <div className="relative min-w-0 flex-1" data-picking={picking ? '' : undefined}>
       <MapBoard
@@ -239,21 +469,39 @@ const MapCanvas: React.FC<{ partyId: string; map: PartyMapDto }> = ({ partyId, m
         grid={grid}
         background={
           map.imageAssetId ? (
-            <img src={assetUrl(map.imageAssetId)} width={map.width} height={map.height} alt="" draggable={false} className="block max-w-none" />
+            <img
+              src={assetUrl(map.imageAssetId)}
+              width={map.width}
+              height={map.height}
+              alt=""
+              draggable={false}
+              className="block max-w-none"
+            />
           ) : (
-            <div style={{ width: map.width, height: map.height }} className="grid place-items-center bg-inset text-3xl text-ink-faint">
+            <div
+              style={{ width: map.width, height: map.height }}
+              className="grid place-items-center bg-inset text-3xl text-ink-faint"
+            >
               Картинка карты удалена — загрузите новую
             </div>
           )
         }
-        tokens={[]}
+        tokens={tokens}
         viewer="master"
-        onMove={() => {}}
+        selectedIds={selectedIds}
+        onSelectionChange={onSelectionChange}
+        selectBox={selectBox}
+        focus={focus}
+        onMove={(tokenId, to, path) => void moveToken(party.id, map.id, tokenId, to, path)}
+        onTransfer={onTransfer}
+        onDragOverMap={onDragOverMap}
+        onDropItem={onDropItem}
+        alignGrid={aligning ? { onChange: onAlignChange, onDone: onAlignDone } : null}
         onCellClick={
           picking
             ? (cell) => {
                 setPicking(null);
-                void update(partyId, map.id, { entry: cell });
+                void update(party.id, map.id, { entry: cell });
               }
             : undefined
         }
@@ -274,19 +522,32 @@ const MapCanvas: React.FC<{ partyId: string; map: PartyMapDto }> = ({ partyId, m
         )}
       </MapBoard>
       {picking && <div className="ui-board__banner">Кликните клетку, где встанут перенесённые герои · Esc — отмена</div>}
+      {aligning && (
+        <div className="ui-board__banner flex items-center gap-3">
+          <span>
+            Подгонка сетки: {grid.cell} px · сдвиг {grid.offsetX}, {grid.offsetY} · тяните рамку или уголок · стрелки ±1 px
+          </span>
+          <Button size="sm" variant="primary" onClick={onAlignDone} className="pointer-events-auto">
+            Готово
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
 
-/** Grid drafts being sent and the map whose entry is being chosen; shared by the board and the panel. */
+/** Grid drafts being sent, entry picking and interactive alignment; shared by the board and the panel. */
 const useGridDraft = create<{
   drafts: Record<string, MapGrid>;
   picking: string | null;
+  aligning: string | null;
   setDraft(mapId: string, grid: MapGrid | null): void;
   setPicking(mapId: string | null): void;
+  setAligning(mapId: string | null): void;
 }>((set) => ({
   drafts: {},
   picking: null,
+  aligning: null,
   setDraft: (mapId, grid) =>
     set((s) => {
       const drafts = { ...s.drafts };
@@ -294,7 +555,8 @@ const useGridDraft = create<{
       else delete drafts[mapId];
       return { drafts };
     }),
-  setPicking: (picking) => set({ picking }),
+  setPicking: (picking) => set({ picking, ...(picking ? { aligning: null } : {}) }),
+  setAligning: (aligning) => set({ aligning, ...(aligning ? { picking: null } : {}) }),
 }));
 
 const MapSettings: React.FC<{
@@ -311,12 +573,13 @@ const MapSettings: React.FC<{
   const setDraft = useGridDraft((s) => s.setDraft);
   const picking = useGridDraft((s) => s.picking === map.id);
   const setPicking = useGridDraft((s) => s.setPicking);
+  const aligning = useGridDraft((s) => s.aligning === map.id);
+  const setAligning = useGridDraft((s) => s.setAligning);
   const [name, setName] = useState(map.name);
   const [subtitle, setSubtitle] = useState(map.subtitle);
   const timer = useRef<number | undefined>(undefined);
   const replaceFile = useRef<HTMLInputElement>(null);
 
-  // Another device renamed the map: show it, unless this one is being typed in.
   useEffect(() => setName(map.name), [map.name]);
   useEffect(() => setSubtitle(map.subtitle), [map.subtitle]);
 
@@ -331,7 +594,6 @@ const MapSettings: React.FC<{
     },
     [map.id, partyId, setDraft, update],
   );
-  // Leaving the map sends what is still waiting.
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -355,7 +617,7 @@ const MapSettings: React.FC<{
   };
 
   return (
-    <aside className="ui-scroll flex w-[21rem] shrink-0 flex-col gap-6 overflow-y-auto border-l border-line/70 bg-surface/90 px-5 py-5">
+    <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
         <Field label="Название (титр)">
           {(props) => (
@@ -385,7 +647,13 @@ const MapSettings: React.FC<{
 
       <section className="flex flex-col gap-3">
         <SectionTitle>Сетка</SectionTitle>
-        <GridSettingsForm grid={draft ?? map.grid} size={map} onChange={saveGrid} />
+        <GridSettingsForm
+          grid={draft ?? map.grid}
+          size={map}
+          onChange={saveGrid}
+          aligning={aligning}
+          onToggleAlign={() => setAligning(aligning ? null : map.id)}
+        />
       </section>
 
       <section className="flex flex-col gap-2">
@@ -440,6 +708,6 @@ const MapSettings: React.FC<{
           Удалить карту
         </Button>
       </section>
-    </aside>
+    </div>
   );
 };

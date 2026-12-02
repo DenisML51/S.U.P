@@ -237,6 +237,14 @@ const Table: React.FC<{ party: PartyDto; onOpenSettings: () => void; onHome: () 
                 <GameIcon name="compass" kind="item" size={20} />
               </IconButton>
             )}
+            {!isMaster && party.sessionStartedAt && myHeroes[0] && (
+              <IconButton
+                label="Карта"
+                onClick={() => void loadCharacter(myHeroes[0]!.characterId, 'hotbar')}
+              >
+                <GameIcon name="compass" kind="item" size={20} />
+              </IconButton>
+            )}
             {isMaster && (
               <IconButton label="Заметки мастера" onClick={() => setOverlay({ kind: 'notes' })}>
                 <IconNotes width={20} height={20} />

@@ -1,4 +1,4 @@
-import type { PartyRole } from '@itd/schema';
+import type { PartyRole, WsServerMessage } from '@itd/schema';
 import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client';
 import { parties, partyMembers, type PartyRow } from '../../db/schema';
@@ -38,7 +38,10 @@ export class PartyAccess {
     partyId: string,
     need: 'member' | 'master',
     run: (context: PartyContext) => Promise<T>,
-    { openTable = true, event = 'party.changed' }: { openTable?: boolean; event?: 'party.changed' | 'party.maps' } = {},
+    {
+      openTable = true,
+      event = 'party.changed',
+    }: { openTable?: boolean; event?: 'party.changed' | 'party.maps' | 'none' } = {},
   ): Promise<T> {
     const { result, audience } = await this.db.transaction(async (tx) => {
       const [party] = await tx.select().from(parties).where(eq(parties.id, partyId)).for('update');
@@ -58,8 +61,12 @@ export class PartyAccess {
       return { result, audience: members.map((member) => member.userId) };
     });
     if (event === 'party.maps') this.notifier.publish([...new Set(audience)], { type: 'party.maps', partyId });
-    else this.announce(partyId, audience);
+    else if (event === 'party.changed') this.announce(partyId, audience);
     return result;
+  }
+
+  publish(userIds: readonly string[], message: WsServerMessage): void {
+    this.notifier.publish([...new Set(userIds)], message);
   }
 
   announce(partyId: string, userIds: readonly string[]): void {
