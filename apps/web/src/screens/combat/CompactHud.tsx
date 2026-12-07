@@ -1047,6 +1047,7 @@ const VitalsCluster: React.FC<{ character: Character }> = ({ character }) => {
         onClick={() => dialogs.open({ kind: 'health' })}
         aria-label={`Здоровье: ${character.currentHP} из ${maxHP}`}
         className={cx('ui-chud-hp', hpLow && 'ui-chud-hp--low')}
+        style={{ '--chud-pct': `${hpPct}%` } as React.CSSProperties}
         {...bind({
           key: 'hp',
           title: 'Здоровье',
@@ -1080,6 +1081,7 @@ const VitalsCluster: React.FC<{ character: Character }> = ({ character }) => {
             )}
           </span>
         </span>
+        {hpPct > 0 && hpPct < 100 && <span className="ui-chud-needle" aria-hidden />}
         <span className="ui-chud-hp__text ui-numeric">
           {character.currentHP}
           <span className="opacity-65"> / {maxHP}</span>
@@ -1094,6 +1096,7 @@ const VitalsCluster: React.FC<{ character: Character }> = ({ character }) => {
           onClick={() => dialogs.open({ kind: 'sanity' })}
           aria-label={`Рассудок: ${character.sanity} из ${maxSanity}`}
           className={cx('ui-chud-sanity', sanityLow && 'ui-chud-sanity--low')}
+          style={{ '--chud-pct': `${sanityPct}%` } as React.CSSProperties}
           {...bind({
             key: 'sanity',
             title: 'Рассудок',
@@ -1108,6 +1111,7 @@ const VitalsCluster: React.FC<{ character: Character }> = ({ character }) => {
               transition={{ type: 'spring', stiffness: 130, damping: 22 }}
             />
           </span>
+          {sanityPct > 0 && sanityPct < 100 && <span className="ui-chud-needle" aria-hidden />}
         </button>
       )}
 

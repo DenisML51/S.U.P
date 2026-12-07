@@ -32,7 +32,7 @@ import { ChoiceField } from '../../progression/ChoiceField';
 import { ClassPick } from '../../progression/ClassPick';
 import { CLASS_SOURCES, LevelPlanView, planIssues } from '../../progression/LevelPlanView';
 import { EmblemGrid, IdentityStep as SharedIdentityStep, Picked, ScoreCard, ThrownScore, throwAbilityScores } from '../kit';
-import { ClassCarousel } from './ClassCarousel';
+import { ClassPillarStage } from './ClassPillarStage';
 import type { DndCreation } from './useDndCreation';
 
 const skillName = (id: string) => SKILLS_LIST.find((s) => s.id === id)?.name ?? id;
@@ -190,67 +190,80 @@ export const ClassStep: React.FC<{ creation: DndCreation }> = ({ creation }) => 
         .map(([level, features]) => [Number(level), features.filter((f) => !f.hidden).map((f) => f.name)] as const)
         .filter(([, names]) => names.length > 0)
     : [];
-  const chosen = !!classDef;
-  // Until a class is chosen the cards stand in the middle of the panel; the choice lifts them to its
-  // top, and what the class is comes in under them.
+
+  // Full-window 7-pillar class stage until a class is chosen; picking a class reveals the side panels
+  // and opens the class overview & progression details below.
+  if (!classDef) {
+    return <ClassPillarStage onChoose={creation.setClass} />;
+  }
+
   return (
     <div className="flex flex-1 flex-col">
-      {!chosen && <div className="flex-1" aria-hidden />}
-      <motion.div layout="position" transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
-        <ClassCarousel value={creation.classId ?? ''} onChange={creation.setClass} onClear={creation.clearClass} />
-      </motion.div>
+      {/* Compact chosen-class banner with a quick button to reopen the fullscreen pillar showcase. */}
+      <div className="ui-chosen-class mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-frame/40 bg-inset/50 px-4 py-3.5">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-frame-bright/60 bg-surface-2/80 text-frame-bright shadow-md">
+            <GameIcon name={DND_ICONS.classes[classDef.id]} kind="ability" size={28} />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[11px] uppercase tracking-[0.2em] text-frame/85">Выбранный класс</div>
+            <div className="ui-display ui-title truncate text-xl leading-tight text-frame-bright">
+              {classDef.name}
+            </div>
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" onClick={creation.clearClass}>
+          Сменить класс
+        </Button>
+      </div>
+
       <motion.div
-        key={chosen ? 'chosen' : 'empty'}
+        key={classDef.id}
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, delay: chosen ? 0.2 : 0 }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       >
         <Picked
-          title={classDef?.name}
-          text={classDef?.description}
+          title={classDef.name}
+          text={classDef.description}
           empty="Выберите класс — то, чему герой посвятил жизнь."
           facts={
-            classDef && (
-              <Facts
-                facts={[
-                  ['Кость хитов', `к${classDef.hitDie}`],
-                  ['Основные', classDef.primary.map(attributeName).join(', ')],
-                  ['Спасброски', classDef.saves.map(attributeName).join(', ')],
-                  ['Подкласс', `с ${classDef.subclassLevel}-го уровня`],
-                  ...(classDef.source ? [['Источник', `Хоумбрю · ${classDef.source}`] as [string, string]] : []),
-                ]}
-              />
-            )
+            <Facts
+              facts={[
+                ['Кость хитов', `к${classDef.hitDie}`],
+                ['Основные', classDef.primary.map(attributeName).join(', ')],
+                ['Спасброски', classDef.saves.map(attributeName).join(', ')],
+                ['Подкласс', `с ${classDef.subclassLevel}-го уровня`],
+                ...(classDef.source ? [['Источник', `Хоумбрю · ${classDef.source}`] as [string, string]] : []),
+              ]}
+            />
           }
         >
-          {classDef && (
-            <>
-              {/* Only to read: the subclass is picked on the level that brings it, on «Развитие». */}
-              <Section title="Подклассы" hint={`Подкласс выбирается на ${classDef.subclassLevel}-м уровне, на шаге «Развитие».`}>
-                <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-2.5">
-                  {classDef.subclasses.map((subclass) => (
-                    <li key={subclass.id} className="flex items-center gap-2.5 text-sm text-ink-muted" title={subclass.description}>
-                      <GameIcon name={DND_ICONS.subclasses[subclass.id]} kind="ability" size={22} className="ui-origin__icon shrink-0" />
-                      {subclass.name}
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-              <Section title="Развитие по уровням">
-                <ol className="divide-y divide-line/40 border-y border-line/40 text-[13px]">
-                  {levels.map(([level, names]) => (
-                    <li key={level} className="grid grid-cols-[3rem_1fr] items-baseline py-1.5">
-                      <span className="ui-numeric text-center text-ink-faint">{level}</span>
-                      <span className="text-ink-muted">{names.join(', ')}</span>
-                    </li>
-                  ))}
-                </ol>
-              </Section>
-            </>
-          )}
+          <>
+            {/* Only to read: the subclass is picked on the level that brings it, on «Развитие». */}
+            <Section title="Подклассы" hint={`Подкласс выбирается на ${classDef.subclassLevel}-м уровне, на шаге «Развитие».`}>
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-2.5">
+                {classDef.subclasses.map((subclass) => (
+                  <li key={subclass.id} className="flex items-center gap-2.5 text-sm text-ink-muted" title={subclass.description}>
+                    <GameIcon name={DND_ICONS.subclasses[subclass.id]} kind="ability" size={22} className="ui-origin__icon shrink-0" />
+                    {subclass.name}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+            <Section title="Развитие по уровням">
+              <ol className="divide-y divide-line/40 border-y border-line/40 text-[13px]">
+                {levels.map(([level, names]) => (
+                  <li key={level} className="grid grid-cols-[3rem_1fr] items-baseline py-1.5">
+                    <span className="ui-numeric text-center text-ink-faint">{level}</span>
+                    <span className="text-ink-muted">{names.join(', ')}</span>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          </>
         </Picked>
       </motion.div>
-      {!chosen && <div className="flex-1" aria-hidden />}
     </div>
   );
 };

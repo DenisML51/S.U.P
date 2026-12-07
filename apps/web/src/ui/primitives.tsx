@@ -194,15 +194,18 @@ export const Meter: React.FC<{
   className?: string;
 }> = ({ value, max, tone, extra = 0, extraTone = 'temp-hp', lost = 0, height = 8, ticks = false, label, className }) => {
   const total = Math.max(max + lost, value + extra, 1);
+  const pct = Math.min(100, Math.max(0, (value / total) * 100));
   const percent = (part: number) => `${Math.min(100, Math.max(0, (part / total) * 100))}%`;
   return (
     <div
       className={cx('ui-meter', ticks && 'ui-meter--ticks', className)}
+      data-tone={tone}
       style={
         {
           '--meter-height': `${height}px`,
           '--meter-color': `var(--c-${tone})`,
           '--meter-extra-color': `var(--c-${extraTone})`,
+          '--meter-pct': `${pct}%`,
         } as React.CSSProperties
       }
       role="meter"
@@ -211,9 +214,12 @@ export const Meter: React.FC<{
       aria-valuenow={value}
       aria-label={label}
     >
-      {extra > 0 && <div className="ui-meter__extra" style={{ width: percent(value + extra) }} />}
-      <div className="ui-meter__fill" style={{ width: percent(value) }} />
-      {lost > 0 && <div className="ui-meter__lost" style={{ width: percent(lost) }} />}
+      <div className="ui-meter__clip">
+        {extra > 0 && <div className="ui-meter__extra" style={{ width: percent(value + extra) }} />}
+        <div className="ui-meter__fill" style={{ width: percent(value) }} />
+        {lost > 0 && <div className="ui-meter__lost" style={{ width: percent(lost) }} />}
+      </div>
+      {pct > 0 && pct < 100 && <span className="ui-meter__needle" aria-hidden />}
     </div>
   );
 };

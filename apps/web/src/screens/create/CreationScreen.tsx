@@ -67,8 +67,10 @@ interface Step {
   content: React.ReactNode;
   /** What is still missing before the next step. */
   issues: string[];
-  /** The step fills the whole stage (the world and path cards) instead of the panel beside the summary. */
+  /** The step fills the whole stage (the world, path, or unpicked class) instead of the panel beside the summary. */
   stage?: boolean;
+  /** Also hides the left step sidebar so the showcase owns the entire viewport until chosen. */
+  fullWindow?: boolean;
 }
 
 /**
@@ -204,6 +206,8 @@ export const CreationScreen: React.FC<{
       value: classDef ? [preview.class, preview.subclass].filter(Boolean).join(' · ') : undefined,
       question: 'Чему он посвятил жизнь?',
       issues: dnd.issues.class,
+      stage: !classDef,
+      fullWindow: !classDef,
       content: <ClassStep creation={dnd} />,
     },
     {
@@ -500,16 +504,16 @@ export const CreationScreen: React.FC<{
           onEnd={endFlourish}
         />
       )}
-      {/* The atmosphere of the world in front, behind the world step only. */}
+      {/* The atmosphere of the world in front, behind the world step and full-window class stage. */}
       <div
         className="pointer-events-none absolute inset-0 transition-opacity duration-700"
-        style={{ opacity: index === 0 ? 1 : 0 }}
+        style={{ opacity: index === 0 || step.fullWindow ? 1 : 0 }}
       >
         <SettingBackdrop setting={shown} strength={0.6} frame={false} />
       </div>
-      {/* The steps appear once the world is behind: choosing a world is a stage of its own. */}
+      {/* The steps appear once the world is behind, and stay tucked away on full-window showcases (such as class selection). */}
       <AnimatePresence initial={false}>
-        {index > 0 && desktop && (
+        {index > 0 && !step.fullWindow && desktop && (
           <motion.aside
             key="steps"
             initial={{ width: 0, opacity: 0 }}
@@ -598,10 +602,10 @@ export const CreationScreen: React.FC<{
 
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {step.stage ? (
-          // A stage step (the world, the path): its question on top, its choices centred in the room left.
-          <main className="ui-stage relative flex min-h-0 flex-1 flex-col px-10 pt-14 max-lg:px-4 max-lg:pt-4">
-            {index === 0 && (
-              <div className="absolute left-24 top-14 max-lg:static max-lg:mb-2">{backToHeroes}</div>
+          // A stage step (the world, the path, or full-window class pillars): its question on top, choices centred.
+          <main className="ui-stage relative flex min-h-0 flex-1 flex-col px-10 pt-10 max-lg:px-4 max-lg:pt-4">
+            {(index === 0 || step.fullWindow) && (
+              <div className="absolute left-12 top-10 z-20 max-lg:static max-lg:mb-2">{backToHeroes}</div>
             )}
             <h2 className="ui-display ui-title text-center text-[1.9rem] leading-tight text-ink max-sm:text-[1.5rem]">
               {step.question}
@@ -623,7 +627,17 @@ export const CreationScreen: React.FC<{
                 {content}
               </div>
             </Panel>
-            {desktop && heroSummary}
+            {desktop && (
+              <motion.div
+                key="summary-pane"
+                initial={{ opacity: 0, x: 32 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                className="flex min-h-0 flex-col"
+              >
+                {heroSummary}
+              </motion.div>
+            )}
           </main>
         )}
 
@@ -634,7 +648,7 @@ export const CreationScreen: React.FC<{
             'grid grid-cols-[1fr_auto_1fr] items-center gap-4 px-6 py-4 transition-[margin] duration-[450ms]',
             // Below the desktop: what is left above the buttons, the buttons sharing the width.
             'max-lg:flex max-lg:flex-col-reverse max-lg:items-stretch max-lg:gap-2 max-lg:px-4 max-lg:py-3',
-            index > 0 && desktop && '-ml-60',
+            index > 0 && !step.fullWindow && desktop && '-ml-60',
           )}
         >
           <span className="max-lg:hidden" />

@@ -2700,5 +2700,19 @@
   "Собрать новую партию": "Gather a new party",
   "Новый стол и свой мир": "A new table and its world",
   "Пока нет ни одной партии": "No parties yet",
-  "Соберите собственный стол и пригласите игроков, или присоединитесь к чужой кампании по коду приглашения.": "Gather your own table and invite players, or join another campaign with an invite code."
+  "Соберите собственный стол и пригласите игроков, или присоединитесь к чужой кампании по коду приглашения.": "Gather your own table and invite players, or join another campaign with an invite code.",
+  "Предыдущий класс": "Previous class",
+  "Следующий класс": "Next class",
+  "Основные:": "Primary:",
+  "Спасброски:": "Saves:",
+  "Выбрать класс: {0}": "Choose class: {0}",
+  "Выбранный класс": "Chosen class",
+  "Сменить класс": "Change class",
+  "Открыть лист: {0}": "Open sheet: {0}",
+  "Ваш герой за столом": "Your hero at the table",
+  "Ваши герои за столом": "Your heroes at the table",
+  "КБ {0}": "AC {0}",
+  "Вид инвентаря": "Inventory view",
+  "Список": "List",
+  "Показать героя: {0}": "Show hero: {0}"
 }

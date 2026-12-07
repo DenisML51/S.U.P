@@ -14,6 +14,7 @@ import { SettingBackdrop } from '../ui/SettingBackdrop';
 import { Toasts } from '../ui/Toasts';
 import { LevelReady, SettingEmblem, useSettingArt } from '../ui/ornaments';
 import { WorldCard } from '../screens/create/WorldCard';
+import { ClassPillarStage } from '../screens/create/dnd/ClassPillarStage';
 import { RollToast } from '../screens/sheet/useRolls';
 import { DieGlyph } from '../ui/RollingDie';
 import { CheckPanel } from '../ui/CheckPanel';
@@ -1093,6 +1094,101 @@ const LevelUpSample: React.FC<{ setting: Setting }> = ({ setting }) => {
   );
 };
 
+const SAMPLE_INVENTORY = [
+  { id: 'blade', name: 'Рунный клинок', icon: 'rune-sword', equipped: true, rarity: 'rare', bonus: '+1', color: '#4fa3c7' },
+  { id: 'shield', name: 'Драконий щит', icon: 'checked-shield', equipped: true, rarity: 'uncommon', bonus: '+1' },
+  { id: 'armor', name: 'Кираса стража', icon: 'chest-armor', equipped: true },
+  { id: 'staff', name: 'Посох исцеления', icon: 'wizard-staff', rarity: 'legendary', count: '7/10', color: '#d4a94e', attuned: true },
+  { id: 'potion', name: 'Зелье лечения', icon: 'health-potion', count: '5', color: '#c8503f' },
+  { id: 'scroll', name: 'Свиток огня', icon: 'scroll-unfurled', rarity: 'uncommon', count: '2', color: '#e07b39' },
+  { id: 'ring', name: 'Кольцо защиты', icon: 'gems', rarity: 'veryRare', attuned: true, color: '#8a7be0' },
+  { id: 'arrows', name: 'Стрелы', icon: 'arrow-cluster', count: '20' },
+] as const;
+
+const InventoryGridSample: React.FC = () => {
+  const [selected, setSelected] = useState<string>('blade');
+  return (
+    <section className="mx-auto max-w-[1440px] px-10 pb-12">
+      <Panel ornate className="p-6">
+        <div className="ui-inv-board">
+          <header className="ui-inv-board__head ui-ledger__head flex flex-wrap items-center justify-between gap-3 pb-3">
+            <h2 className="ui-display ui-title text-[1.2rem] leading-none text-frame-bright">Снаряжение и вещи</h2>
+            <span className="text-xs text-ink-muted tabular-nums">настройка 2/3 · вес 24 фнт</span>
+          </header>
+          <div className="ui-inv-group mt-3">
+            <div className="ui-inv-group__head mb-3 flex items-center gap-3">
+              <h3 className="ui-display text-xs uppercase tracking-[0.2em] text-frame-bright/90">Снаряжено</h3>
+              <span className="ui-inv-group__rule flex-1" aria-hidden />
+              <span className="ui-numeric text-[11px] text-ink-faint">3</span>
+            </div>
+            <div className="ui-inv-grid">
+              {SAMPLE_INVENTORY.slice(0, 3).map((item) => (
+                <div key={item.id} className="ui-inv-cell flex min-w-0 flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(item.id)}
+                    data-equipped
+                    data-selected={selected === item.id || undefined}
+                    data-rarity={'rarity' in item ? item.rarity : undefined}
+                    className="ui-inv-slot group relative grid w-full place-items-center"
+                  >
+                    <GameIcon name={item.icon} kind="item" size={34} color={'color' in item ? item.color : undefined} className="ui-inv-slot__icon" />
+                    <span className="ui-inv-slot__equipped" aria-hidden />
+                    {'bonus' in item && <span className="ui-inv-slot__bonus ui-numeric">{item.bonus}</span>}
+                  </button>
+                  <span className="ui-inv-cell__name w-full truncate text-center text-[11px] text-ink">{item.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="ui-inv-group mt-6">
+            <div className="ui-inv-group__head mb-3 flex items-center gap-3">
+              <h3 className="ui-display text-xs uppercase tracking-[0.2em] text-frame-bright/90">Предметы</h3>
+              <span className="ui-inv-group__rule flex-1" aria-hidden />
+              <span className="ui-numeric text-[11px] text-ink-faint">5</span>
+            </div>
+            <div className="ui-inv-grid">
+              {SAMPLE_INVENTORY.slice(3).map((item) => (
+                <div key={item.id} className="ui-inv-cell flex min-w-0 flex-col items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelected(item.id)}
+                    data-selected={selected === item.id || undefined}
+                    data-rarity={'rarity' in item ? item.rarity : undefined}
+                    className="ui-inv-slot group relative grid w-full place-items-center"
+                  >
+                    <GameIcon name={item.icon} kind="item" size={34} color={'color' in item ? item.color : undefined} className="ui-inv-slot__icon" />
+                    {'attuned' in item && item.attuned && <span className="ui-inv-slot__bonus">✦</span>}
+                    {'count' in item && <span className="ui-inv-slot__count ui-numeric">{item.count}</span>}
+                  </button>
+                  <span className="ui-inv-cell__name w-full truncate text-center text-[11px] text-ink-muted">{item.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Panel>
+    </section>
+  );
+};
+
+const ClassPillarsSample: React.FC = () => {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <section className="mx-auto max-w-[1440px] px-10 pb-16">
+      <Panel ornate className="relative flex h-[690px] flex-col overflow-hidden p-6">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="ui-label !mb-0">Выбор класса D&amp;D (7 пилларов)</span>
+          {picked && <span className="text-xs text-frame-bright">{picked}</span>}
+        </div>
+        <div className="flex min-h-0 flex-1 items-center">
+          <ClassPillarStage onChoose={(id) => setPicked(id)} />
+        </div>
+      </Panel>
+    </section>
+  );
+};
+
 /** Showcase page: a setting switcher in the service's own type, then the screen and the parts. */
 export const UiKit = () => {
   const [setting, setSetting] = useState<Setting>(() => (new URLSearchParams(window.location.search).get('kit') as Setting) || 'fable');
@@ -1117,6 +1213,8 @@ export const UiKit = () => {
         <ScreenSample bare={bare} />
       </div>
       <ComponentsSample setting={setting} />
+      <InventoryGridSample />
+      <ClassPillarsSample />
       <Toasts />
     </SettingScope>
   );

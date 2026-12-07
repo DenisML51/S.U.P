@@ -277,7 +277,7 @@ export const Dialog: React.FC<DialogProps> = ({
                 label="Закрыть"
                 onClick={onClose}
                 size={32}
-                className="!absolute right-4 top-4 z-[2]"
+                className="ui-dialog__close !absolute right-4 top-4 z-[2]"
               >
                 <IconClose width={18} height={18} />
               </IconButton>

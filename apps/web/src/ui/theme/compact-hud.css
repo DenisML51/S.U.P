@@ -1001,3 +1001,233 @@
   stroke-linecap: round;
 }
 
+/* Base needle hidden unless a setting (Lovecraft, Sci-Fi) styles it. */
+.ui-chud-needle {
+  display: none;
+  pointer-events: none;
+}
+
+/* ================================================================== Per-Setting Compact HUD Adaptations */
+
+/* ------------------------------------------------------------------ Fable (Albion jewel & diamond accents) */
+[data-setting='fable'] .ui-chud-pip {
+  border-radius: 3px;
+  transform: rotate(45deg) scale(0.86);
+}
+[data-setting='fable'] .ui-chud-pip > * {
+  transform: rotate(-45deg);
+}
+[data-setting='fable'] .ui-chud-pip:hover {
+  transform: rotate(45deg) scale(0.98);
+}
+[data-setting='fable'] .ui-chud-dot {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+[data-setting='fable'] .ui-chud-dot:hover {
+  transform: rotate(45deg) scale(1.25);
+}
+[data-setting='fable'] .ui-chud-dot--on {
+  transform: rotate(45deg) scale(1.28);
+}
+[data-setting='fable'] .ui-chud-center-pill {
+  background: linear-gradient(180deg, rgb(22 50 56 / 0.94), rgb(12 30 35 / 0.96));
+  border-color: rgb(var(--c-frame-bright) / 0.72);
+  box-shadow:
+    inset 0 0 0 2px rgb(10 24 28 / 0.75),
+    0 4px 12px rgb(0 0 0 / 0.82);
+}
+
+/* ------------------------------------------------------------------ Lovecraft (4-segment fractured bars + brass Art Deco) */
+[data-setting='lovecraft'] .ui-chud-hp,
+[data-setting='lovecraft'] .ui-chud-sanity {
+  overflow: visible;
+}
+[data-setting='lovecraft'] .ui-chud-hp__outer {
+  padding: 0;
+  background: transparent;
+  clip-path: none;
+  filter: drop-shadow(0 3px 8px rgb(0 0 0 / 0.85));
+}
+[data-setting='lovecraft'] .ui-chud-hp__track,
+[data-setting='lovecraft'] .ui-chud-sanity__track {
+  clip-path: none;
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.36), rgb(0 0 0 / 0.12)), rgb(56 48 42 / 0.9);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Crect x='0' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='25.5' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='51' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='76.5' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Crect x='0' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='25.5' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='51' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3Crect x='76.5' y='0' width='23.5' height='10' rx='2.6' fill='%23000'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+}
+[data-setting='lovecraft'] .ui-chud-hp__track::after,
+[data-setting='lovecraft'] .ui-chud-sanity__track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.6;
+  mix-blend-mode: multiply;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cg fill='none' stroke='%230d0908' stroke-linecap='round'%3E%3Cpath d='M8 0l4 6-2 8M19 14l5-7 3 2M37 0l-3 7 4 7M53 0l6 5-2 9M71 14l-4-6 5-8M89 0l3 8-4 6M104 14l4-7-3-7' stroke-width='1'/%3E%3Cpath d='M4 8l7-2M28 5l8 3M46 9l6-3M64 4l5 4M81 10l7-4M98 5l9 3' stroke-width='0.6' opacity='0.75'/%3E%3C/g%3E%3C/svg%3E") repeat-x 0 0 / auto 100%;
+}
+[data-setting='lovecraft'] .ui-chud-sanity {
+  height: 0.5rem;
+  padding: 0;
+  background: transparent;
+  clip-path: none;
+}
+[data-setting='lovecraft'] .ui-chud-needle {
+  display: block;
+  position: absolute;
+  left: var(--chud-pct);
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  transform: translateX(-50%);
+  z-index: 4;
+  border-radius: 1px;
+  background: rgb(246 242 232);
+  box-shadow: 0 0 6px rgb(246 242 232 / 0.85), 0 0 2px rgb(0 0 0 / 0.95);
+  transition: left 260ms ease-out;
+}
+[data-setting='lovecraft'] :is(.ui-chud-qslot, .ui-chud-orb, .ui-chud-res, .ui-chud-chest) {
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px rgb(var(--c-wood-dark) / 0.78),
+    inset 0 0 0 3px rgb(var(--c-frame) / 0.28),
+    0 5px 14px rgb(0 0 0 / 0.82);
+}
+[data-setting='lovecraft'] .ui-chud-pip {
+  border-radius: 2px;
+  transform: rotate(45deg) scale(0.84);
+}
+[data-setting='lovecraft'] .ui-chud-pip > * { transform: rotate(-45deg); }
+[data-setting='lovecraft'] .ui-chud-pip:hover { transform: rotate(45deg) scale(0.96); }
+
+/* ------------------------------------------------------------------ Sci-Fi (Walkr Honeycomb Hexagons + Telemetry Bar) */
+[data-setting='sci-fi'] :is(.ui-chud-qslot, .ui-chud-orb, .ui-chud-res, .ui-chud-chest, .ui-chud-orbit-chip) {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  color: rgb(230 251 252);
+  background: var(--sf-hex) center / contain no-repeat;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+[data-setting='sci-fi'] .ui-chud-qslot { width: 2.85rem; height: 3.05rem; }
+[data-setting='sci-fi'] .ui-chud-orb { width: 3.5rem; height: 3.75rem; }
+[data-setting='sci-fi'] .ui-chud-res { width: 2.6rem; height: 2.8rem; }
+[data-setting='sci-fi'] .ui-chud-chest { width: 2.75rem; height: 2.95rem; }
+[data-setting='sci-fi'] .ui-chud-qslot--empty,
+[data-setting='sci-fi'] .ui-chud-orb--empty {
+  opacity: 0.6;
+  background: var(--sf-hex) center / contain no-repeat;
+  box-shadow: none;
+}
+[data-setting='sci-fi'] :is(.ui-chud-qslot:hover, .ui-chud-orb:not(.ui-chud-orb--empty):hover, .ui-chud-orb--on, .ui-chud-res:hover, .ui-chud-res--open, .ui-chud-chest:hover, .ui-chud-chest--open, .ui-chud-orbit-chip:hover) {
+  border-color: transparent;
+  background: var(--sf-hex-lit) center / contain no-repeat;
+  box-shadow: none;
+  filter: drop-shadow(0 0 11px rgb(124 224 220 / 0.58));
+}
+[data-setting='sci-fi'] :is(.ui-chud-orb__badge, .ui-chud-res__count) {
+  top: -0.22rem;
+  bottom: auto;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 1.35rem;
+  height: 1.05rem;
+  padding: 0 0.32rem;
+  border: 0;
+  border-radius: 9999px;
+  background: rgb(232 218 182);
+  color: rgb(14 28 32);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.6);
+}
+[data-setting='sci-fi'] .ui-chud-hp,
+[data-setting='sci-fi'] .ui-chud-sanity {
+  overflow: visible;
+}
+[data-setting='sci-fi'] .ui-chud-hp__track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background-image: repeating-linear-gradient(90deg, transparent 0 calc(5% - 1.5px), rgb(var(--c-bg-deep) / 0.72) calc(5% - 1.5px) 5%);
+}
+[data-setting='sci-fi'] .ui-chud-needle {
+  display: block;
+  position: absolute;
+  left: var(--chud-pct);
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  transform: translateX(-50%);
+  z-index: 4;
+  background: rgb(124 224 220);
+  box-shadow: 0 0 8px rgb(124 224 220 / 0.9);
+  transition: left 260ms ease-out;
+}
+[data-setting='sci-fi'] .ui-chud-portrait {
+  background: linear-gradient(155deg, rgb(124 224 220 / 0.92), rgb(var(--c-accent) / 0.65) 55%, rgb(124 224 220 / 0.85));
+  box-shadow:
+    0 0 0 2px rgb(var(--c-bg-deep) / 0.85),
+    0 0 18px rgb(124 224 220 / 0.28),
+    0 10px 28px rgb(0 0 0 / 0.82);
+}
+[data-setting='sci-fi'] :is(.ui-chud-center-pill, .ui-chud-stat-pill) {
+  border-radius: 3px;
+  border-color: rgb(124 224 220 / 0.45);
+  background: rgb(14 34 44 / 0.88);
+}
+[data-setting='sci-fi'] .ui-chud-pip {
+  border-radius: 2px;
+}
+[data-setting='sci-fi'] .ui-chud-dot {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+[data-setting='sci-fi'] .ui-chud-dot--on {
+  background: rgb(124 224 220);
+  box-shadow: 0 0 10px rgb(124 224 220 / 0.9);
+  transform: rotate(45deg) scale(1.28);
+}
+
+/* ------------------------------------------------------------------ Elden Ring (Forged Obsidian & Erdtree Grace) */
+[data-setting='elden-ring'] :is(.ui-chud-qslot, .ui-chud-orb, .ui-chud-res, .ui-chud-chest) {
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgb(var(--c-surface-2) / 0.9), rgb(var(--c-bg-deep) / 0.96));
+  border-color: rgb(var(--c-frame) / 0.6);
+  box-shadow:
+    inset 0 0 0 2px rgb(var(--c-bg-deep) / 0.85),
+    inset 0 0 0 3px rgb(var(--c-frame) / 0.2),
+    0 6px 16px rgb(0 0 0 / 0.86);
+}
+[data-setting='elden-ring'] :is(.ui-chud-qslot:hover, .ui-chud-orb:not(.ui-chud-orb--empty):hover, .ui-chud-res:hover, .ui-chud-chest:hover) {
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    inset 0 0 0 2px rgb(var(--c-bg-deep) / 0.78),
+    inset 0 0 14px rgb(var(--c-grace) / 0.2),
+    0 0 16px -2px rgb(var(--c-grace) / 0.48);
+}
+[data-setting='elden-ring'] .ui-chud-pip {
+  border-radius: 0;
+  transform: rotate(45deg) scale(0.84);
+}
+[data-setting='elden-ring'] .ui-chud-pip > * { transform: rotate(-45deg); }
+[data-setting='elden-ring'] .ui-chud-pip:hover { transform: rotate(45deg) scale(0.96); }
+[data-setting='elden-ring'] .ui-chud-dot {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+[data-setting='elden-ring'] .ui-chud-dot--on {
+  background: rgb(var(--c-grace));
+  box-shadow: 0 0 10px rgb(var(--c-grace) / 0.85);
+  transform: rotate(45deg) scale(1.28);
+}
+[data-setting='elden-ring'] .ui-chud-center-pill {
+  border-radius: 2px;
+  border-color: rgb(var(--c-frame) / 0.75);
+}
+

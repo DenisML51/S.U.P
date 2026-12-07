@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import type { CharacterPreview, PartyListItemDto } from '@itd/schema';
 import { useCharacterStore } from '../../store/useCharacterStore';
 import { useNavStore } from '../../store/useNavStore';
-import { fullArtSrc } from '../../ui/CharacterArt';
+import { CharacterArt, fullArtSrc } from '../../ui/CharacterArt';
 import { IconCombat, IconCreate, IconExit, IconImport, IconTable } from '../../ui/icons';
 import { useAtLeast } from '../../ui/useBreakpoint';
 import { Button, IconButton, cx } from '../../ui/primitives';
@@ -95,6 +95,16 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
   const phone = !useAtLeast('tablet');
 
   const takingParty = takingHero && lastParty && lastParty.myHeroes.length > 0 ? lastParty : null;
+  const lastPartyHeroes = useMemo(
+    () =>
+      lastParty
+        ? lastParty.myCharacterIds.flatMap((id) => {
+            const found = heroes.find((h) => h.id === id);
+            return found ? [found] : [];
+          })
+        : [],
+    [heroes, lastParty],
+  );
 
   return (
     <SettingScope
@@ -211,6 +221,7 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
                 <div className="mt-4 flex flex-col gap-4">
                   <FeaturedPartyCard
                     party={lastParty}
+                    seatedHeroes={lastPartyHeroes}
                     onOpen={() => entry.enter(lastParty)}
                     onTakeHero={() => setTakingHero(true)}
                   />
@@ -279,13 +290,29 @@ const HeroTitle: React.FC<{ hero: CharacterPreview }> = ({ hero }) => {
 /** The single featured (latest) party on the home hub, wearing its own world inside the card. */
 const FeaturedPartyCard: React.FC<{
   party: PartyListItemDto;
+  seatedHeroes: CharacterPreview[];
   onOpen: () => void;
   onTakeHero: () => void;
-}> = ({ party, onOpen, onTakeHero }) => (
+}> = ({ party, seatedHeroes, onOpen, onTakeHero }) => (
   <SettingScope setting={party.setting} className="flex items-center gap-2">
     <button type="button" onClick={onOpen} className="ui-featured-party min-w-0 flex-1">
       <div className="ui-featured-party__cover relative overflow-hidden">
         <PartyPicture party={party} className="absolute inset-0 h-full w-full" />
+        {seatedHeroes.length > 0 && (
+          <span
+            className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center -space-x-1.5"
+            title={seatedHeroes.map((h) => h.name).join(', ')}
+          >
+            {seatedHeroes.slice(0, 3).map((hero) => (
+              <span
+                key={hero.id}
+                className="ui-party-hero-pip relative h-7 w-7 overflow-hidden rounded-full bg-bg-deep shadow-md"
+              >
+                <CharacterArt source={hero} kind="portrait" className="h-full w-full" />
+              </span>
+            ))}
+          </span>
+        )}
       </div>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">

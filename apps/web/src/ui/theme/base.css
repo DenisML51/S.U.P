@@ -236,6 +236,18 @@
   overflow: hidden;
 }
 
+.ui-meter__clip {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.ui-meter__needle {
+  display: none;
+  pointer-events: none;
+}
+
 .ui-meter__fill {
   position: absolute;
   inset: 0 auto 0 0;
@@ -683,6 +695,203 @@
   align-items: center;
   justify-content: center;
   gap: 1.5rem;
+}
+
+/* ------------------------------------------------------------------ Inventory icon grid */
+/* Fixed-width slots prevent per-frame square scaling and SVG re-rasterization while SectionAside animates open. */
+.ui-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 5.25rem);
+  gap: 0.95rem 0.75rem;
+}
+.ui-inv-cell {
+  contain: layout style;
+}
+.ui-inv-group__rule {
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--c-frame) / 0.55), rgb(var(--c-frame) / 0.14) 70%, transparent);
+}
+.ui-inv-slot {
+  width: 5.25rem;
+  height: 5.25rem;
+  border-radius: calc(var(--radius) * 0.75);
+  border: 1px solid rgb(var(--c-frame) / 0.34);
+  background:
+    radial-gradient(circle at 50% 38%, rgb(var(--c-surface-2) / 0.85), rgb(var(--c-inset) / 0.96) 80%);
+  color: rgb(var(--c-ink));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    inset 0 0 18px rgb(0 0 0 / 0.45),
+    0 6px 14px -8px rgb(0 0 0 / 0.75);
+  transition: border-color 180ms, box-shadow 200ms, background-color 180ms, transform 180ms;
+}
+.ui-inv-slot:hover {
+  border-color: rgb(var(--c-frame-bright) / 0.75);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.12),
+    inset 0 0 20px rgb(var(--c-frame-bright) / 0.14),
+    0 8px 18px -8px rgb(0 0 0 / 0.85);
+}
+.ui-inv-slot:focus-visible {
+  outline: 2px solid rgb(var(--c-frame-bright));
+  outline-offset: 2px;
+}
+.ui-inv-slot[data-selected] {
+  border-color: rgb(var(--c-frame-bright));
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame-bright) / 0.45),
+    0 0 18px -4px rgb(var(--c-frame-bright) / 0.55);
+}
+.ui-inv-slot[data-equipped] {
+  border-color: rgb(var(--c-frame-bright) / 0.62);
+}
+.ui-inv-slot[data-rarity='uncommon'] { --rarity-c: 88 184 122; }
+.ui-inv-slot[data-rarity='rare'] { --rarity-c: 86 156 232; }
+.ui-inv-slot[data-rarity='veryRare'] { --rarity-c: 168 116 238; }
+.ui-inv-slot[data-rarity='legendary'] { --rarity-c: 236 180 76; }
+.ui-inv-slot[data-rarity='artifact'] { --rarity-c: 230 98 84; }
+.ui-inv-slot[data-rarity] {
+  border-color: rgb(var(--rarity-c) / 0.65);
+  background:
+    radial-gradient(circle at 50% 42%, rgb(var(--rarity-c) / 0.2), transparent 68%),
+    radial-gradient(circle at 50% 38%, rgb(var(--c-surface-2) / 0.85), rgb(var(--c-inset) / 0.96) 82%);
+}
+.ui-inv-slot[data-rarity]:hover,
+.ui-inv-slot[data-rarity][data-selected] {
+  border-color: rgb(var(--rarity-c));
+  box-shadow: inset 0 0 16px rgb(var(--rarity-c) / 0.24), 0 0 18px -4px rgb(var(--rarity-c) / 0.6);
+}
+.ui-inv-slot__equipped {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  background: rgb(var(--c-frame-bright));
+  transform: rotate(45deg);
+  box-shadow: 0 0 6px rgb(var(--c-frame-bright) / 0.85);
+}
+.ui-inv-slot__bonus {
+  position: absolute;
+  right: 5px;
+  top: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1;
+  color: rgb(var(--rarity-c, var(--c-frame-bright)));
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.95);
+}
+.ui-inv-slot__count {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: rgb(248 246 240);
+  background: rgb(var(--c-bg-deep) / 0.8);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+}
+
+/* ------------------------------------------------------------------ Full-window 7-pillar class stage */
+.ui-pillar {
+  clip-path: polygon(
+    18px 0,
+    calc(100% - 18px) 0,
+    100% 20px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0 calc(100% - 12px),
+    0 20px
+  );
+  color: rgb(var(--c-ink));
+  background:
+    linear-gradient(180deg, rgb(var(--c-surface-2) / 0.92), rgb(var(--c-surface) / 0.94) 55%, rgb(var(--c-bg-deep) / 0.98));
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--c-frame) / 0.5),
+    0 24px 48px -18px rgb(0 0 0 / 0.88);
+  transition: background 320ms, color 280ms, box-shadow 320ms;
+}
+.ui-pillar__inner {
+  clip-path: polygon(
+    14px 0,
+    calc(100% - 14px) 0,
+    100% 15px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0 calc(100% - 8px),
+    0 15px
+  );
+  border: 1px solid rgb(var(--c-frame) / 0.35);
+}
+.ui-pillar__pip {
+  position: absolute;
+  right: 12px;
+  top: 14px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgb(var(--c-accent-ink));
+  background: rgb(var(--c-frame-bright) / 0.9);
+  box-shadow: 0 0 12px rgb(var(--c-frame-bright) / 0.55);
+}
+.ui-pillar__medallion {
+  color: rgb(var(--c-frame-bright));
+  background: radial-gradient(circle, rgb(var(--c-bg-deep) / 0.55), rgb(var(--c-bg-deep) / 0.15) 70%, transparent);
+}
+.ui-pillar__diamond {
+  width: 7px;
+  height: 7px;
+  background: rgb(var(--c-frame-bright) / 0.75);
+  transform: rotate(45deg);
+}
+.ui-pillar__name { color: rgb(var(--c-ink)); }
+.ui-pillar__sub { color: rgb(var(--c-ink-muted)); }
+.ui-pillar__source { color: rgb(var(--c-frame)); }
+.ui-pillar__die { color: rgb(var(--c-frame-bright) / 0.85); }
+
+/* Illuminated focused central pillar (warm brushed gold / world radiance with deep high-contrast ink). */
+.ui-pillar[data-focused] {
+  color: rgb(26 20 12);
+  background:
+    radial-gradient(110% 55% at 50% 18%, rgb(255 248 220 / 0.45), transparent 65%),
+    linear-gradient(180deg, rgb(244 226 176), rgb(214 182 114) 55%, rgb(164 130 68));
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 248 224 / 0.85),
+    0 28px 60px -16px rgb(0 0 0 / 0.92),
+    0 0 42px -8px rgb(var(--c-frame-bright) / 0.45);
+}
+.ui-pillar[data-focused] .ui-pillar__inner {
+  border-color: rgb(32 24 12 / 0.34);
+}
+.ui-pillar[data-focused] .ui-pillar__pip {
+  color: rgb(252 244 222);
+  background: rgb(34 24 14 / 0.88);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.ui-pillar[data-focused] .ui-pillar__medallion {
+  color: rgb(30 22 12);
+  background: radial-gradient(circle, rgb(255 250 232 / 0.42), transparent 72%);
+}
+.ui-pillar[data-focused] .ui-pillar__diamond {
+  background: rgb(30 22 12 / 0.7);
+}
+.ui-pillar[data-focused] .ui-pillar__name {
+  color: rgb(24 18 10);
+  text-shadow: 0 1px 0 rgb(255 248 226 / 0.45);
+}
+.ui-pillar[data-focused] .ui-pillar__sub,
+.ui-pillar[data-focused] .ui-pillar__source {
+  color: rgb(42 32 18 / 0.82);
+}
+.ui-pillar[data-focused] .ui-pillar__die {
+  color: rgb(32 24 12 / 0.85);
 }
 
 .ui-resource-count > span { font-size: 2.6rem; line-height: 1; }

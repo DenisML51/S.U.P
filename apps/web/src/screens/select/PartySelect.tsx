@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import type { PartyListItemDto } from '@itd/schema';
+import type { CharacterPreview, PartyListItemDto } from '@itd/schema';
 import { assetUrl } from '../../data/api/client';
+import { useCharacterStore } from '../../store/useCharacterStore';
 import { useNavStore } from '../../store/useNavStore';
 import { usePartyStore } from '../../store/usePartyStore';
 import { RULES_TITLE } from '../../systems';
+import { CharacterArt } from '../../ui/CharacterArt';
 import { Dialog } from '../../ui/Dialog';
 import {
   IconCombat,
@@ -18,19 +20,22 @@ import {
   IconTable,
 } from '../../ui/icons';
 import { SettingEmblem } from '../../ui/ornaments';
-import { Button, IconButton, cx } from '../../ui/primitives';
+import { Button, IconButton, Meter, Panel, cx } from '../../ui/primitives';
 import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { SettingScope, useDocumentSetting } from '../../ui/theme/SettingScope';
-import { SETTING_INFO } from '../../ui/theme/settings';
+import { SETTING_INFO, settingOf } from '../../ui/theme/settings';
 import { useAtLeast } from '../../ui/useBreakpoint';
 import {
   HomeAtmosphere,
   InviteCodeField,
+  heroOrigin,
+  heroRank,
   partyRole,
   partyState,
   plural,
   usePartyEntry,
 } from '../home/homeParts';
+import { rememberLastHero } from '../home/lastHero';
 import { pickFeaturedParty, rememberLastParty } from '../home/lastParty';
 import { TakeHeroDialog } from '../home/TakeHeroDialog';
 import { SyncBadge } from './SyncBadge';
@@ -84,10 +89,29 @@ const heroTitleSize = (name: string) =>
  */
 export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOpenSettings }) => {
   const parties = usePartyStore((s) => s.list);
+  const heroes = useCharacterStore((s) => s.charactersList);
+  const loadCharacter = useCharacterStore((s) => s.loadCharacter);
   const go = useNavStore((s) => s.go);
   const entry = usePartyEntry();
   const reducedMotion = useReducedMotion();
   const desktop = useAtLeast('desktop');
+
+  const heroesById = useMemo(() => new Map(heroes.map((hero) => [hero.id, hero])), [heroes]);
+  const seatedHeroesOf = useCallback(
+    (party: PartyListItemDto): CharacterPreview[] =>
+      party.myCharacterIds.flatMap((id) => {
+        const hero = heroesById.get(id);
+        return hero ? [hero] : [];
+      }),
+    [heroesById],
+  );
+  const openSeatedHero = useCallback(
+    (hero: CharacterPreview) => {
+      rememberLastHero(hero.id);
+      void loadCharacter(hero.id);
+    },
+    [loadCharacter],
+  );
 
   const items = useMemo(() => parties ?? [], [parties]);
 
@@ -253,7 +277,35 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
   }, [items, activeIndex]);
 
   const visibleDeck = desktop ? deckParties.slice(0, MAX_VISIBLE_DECK) : deckParties;
-  const showNewDeckCard = !desktop || visibleDeck.length < MAX_VISIBLE_DECK;
+
+  // Measure the desktop deck rail width so the trailing "Собрать партию" card never overflows
+  // past the right edge on half-screen / narrower desktop windows (the header button stays visible).
+  const deckStageRef = useRef<HTMLDivElement>(null);
+  const [deckStageWidth, setDeckStageWidth] = useState(0);
+  useEffect(() => {
+    const node = deckStageRef.current;
+    if (!node) return;
+    const measure = () => setDeckStageWidth(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [desktop, activeParty?.id]);
+
+  const showNewDeckCard = useMemo(() => {
+    if (!desktop) return true;
+    if (items.length <= 1) return true;
+    if (visibleDeck.length >= MAX_VISIBLE_DECK) return false;
+    if (deckStageWidth <= 0) return false;
+    const cardW = Math.max(160, Math.min(208, window.innerWidth * 0.132));
+    const needed = visibleDeck.length * cardW * 1.1 + cardW;
+    return needed <= deckStageWidth - 8;
+  }, [desktop, items.length, visibleDeck.length, deckStageWidth]);
+
+  const activeSeatedHeroes = useMemo(
+    () => (activeParty ? seatedHeroesOf(activeParty) : []),
+    [activeParty, seatedHeroesOf],
+  );
 
   const world = activeParty?.setting ?? 'service';
   const progress = items.length > 0 && activeIndex >= 0 ? (activeIndex + 1) / items.length : 0;
@@ -318,7 +370,7 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
       >
         {/* Top bar */}
         <motion.header
-          className="flex items-center justify-between gap-4 px-24 pt-10 max-lg:px-8 max-lg:pt-6 max-sm:px-4 max-sm:pt-3"
+          className="flex items-center justify-between gap-4 px-24 pt-10 max-xl:px-12 max-lg:px-8 max-lg:pt-6 max-sm:px-4 max-sm:pt-3"
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0, transition: { duration: 0.4, ease: EASE, delay: 0.08 } }}
           exit={{ opacity: 0, y: -10, transition: { duration: 0.2 } }}
@@ -359,7 +411,7 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
           <EmptyPartyStage onCreate={onCreate} onInvite={() => setInviteOpen(true)} onHome={onHome} />
         ) : (
           <motion.main
-            className="flex min-h-0 flex-1 flex-col justify-end gap-8 pb-10 pl-24 pr-0 pt-6 max-lg:px-8 max-lg:pb-7 max-sm:gap-5 max-sm:px-4 max-sm:pb-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-end lg:gap-10 lg:pb-12"
+            className="flex min-h-0 flex-1 flex-col justify-end gap-8 pb-10 pl-24 pr-0 pt-6 max-xl:pl-12 max-lg:px-8 max-lg:pb-7 max-sm:gap-5 max-sm:px-4 max-sm:pb-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-stretch lg:gap-8 lg:pb-12"
             onPanStart={() => {
               panned.current = true;
             }}
@@ -441,6 +493,18 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
                       </div>
                     </RevealLine>
 
+                    {/* Seated hero(es) compact medallion (shown on narrow or short viewports; desktop uses the collector's HeroCard on the upper-right) */}
+                    {activeSeatedHeroes.length > 0 && (
+                      <RevealLine delay={0.21} reduced={!!reducedMotion}>
+                        <div className="ui-party-hero-compact">
+                          <SeatedHeroPlaque
+                            heroes={activeSeatedHeroes}
+                            onOpenHero={openSeatedHero}
+                          />
+                        </div>
+                      </RevealLine>
+                    )}
+
                     {/* Action Row */}
                     <RevealLine delay={0.23} reduced={!!reducedMotion}>
                       <div className="mt-7 flex flex-wrap items-center gap-3 max-sm:mt-5">
@@ -502,16 +566,38 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
               </AnimatePresence>
             </section>
 
-            {/* ---------------------------------------- Right Horizontal Card Deck + Controls */}
-            <section className="relative z-10 flex min-w-0 flex-col gap-6 max-sm:gap-4 lg:pr-10">
+            {/* ---------------------------------------- Right Column: Collectible Hero Card + Deck + Controls */}
+            <section className="relative z-10 flex min-h-0 min-w-0 flex-col justify-end gap-6 max-sm:gap-4 lg:h-full lg:justify-between lg:pr-10">
+              {/* Upper-right collectible HeroCard (HeroSelect style) when the user has a hero seated here */}
+              <div className="ui-party-hero-showcase hidden justify-end pr-14 pt-2 max-xl:pr-2 lg:flex">
+                <AnimatePresence mode="wait" initial={false}>
+                  {activeSeatedHeroes.length > 0 && (
+                    <motion.div
+                      key={`${activeParty.id}-${activeSeatedHeroes[0]!.id}`}
+                      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.94 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.95 }}
+                      transition={{ duration: 0.42, ease: EASE }}
+                    >
+                      <SeatedHeroCollectorCard
+                        heroes={activeSeatedHeroes}
+                        onOpenHero={openSeatedHero}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-6 max-sm:gap-4">
               {/* Deterministic rail on desktop (zero layout-reflow jumps); horizontal scroll strip on mobile/tablet */}
               {desktop ? (
-                <div className="ui-party-deck-stage relative w-full overflow-visible">
+                <div ref={deckStageRef} className="ui-party-deck-stage relative w-full overflow-visible">
                   <AnimatePresence initial={false}>
                     {visibleDeck.map((party, slotIndex) => (
                       <RailDeckCard
                         key={party.id}
                         party={party}
+                        seatedHeroes={seatedHeroesOf(party)}
                         slotIndex={slotIndex}
                         reduced={!!reducedMotion}
                         registerRef={(el) => {
@@ -535,6 +621,7 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
                     <DeckCardFace
                       key={party.id}
                       party={party}
+                      seatedHeroes={seatedHeroesOf(party)}
                       registerRef={(el) => {
                         cardRefs.current[party.id] = el;
                       }}
@@ -612,6 +699,7 @@ export const PartySelect: React.FC<PartySelectProps> = ({ onCreate, onHome, onOp
                   </span>
                 </div>
               </SettingScope>
+              </div>
             </section>
           </motion.main>
         )}
@@ -836,11 +924,12 @@ const railX = (slotIndex: number) => `${slotIndex * 110}%`;
 /** Desktop rail card: positioned purely via GPU `x` with calm easing (no spring overshoot or layout jump). */
 const RailDeckCard: React.FC<{
   party: PartyListItemDto;
+  seatedHeroes: CharacterPreview[];
   slotIndex: number;
   reduced: boolean;
   registerRef: (el: HTMLButtonElement | null) => void;
   onPick: (el: HTMLButtonElement) => void;
-}> = ({ party, slotIndex, reduced, registerRef, onPick }) => (
+}> = ({ party, seatedHeroes, slotIndex, reduced, registerRef, onPick }) => (
   <motion.div
     className="absolute left-0 top-0"
     initial={reduced ? { opacity: 0, x: railX(slotIndex) } : { opacity: 0, x: `${(slotIndex + 0.4) * 110}%` }}
@@ -848,7 +937,7 @@ const RailDeckCard: React.FC<{
     exit={reduced ? { opacity: 0 } : { opacity: 0, transition: { duration: 0.04 } }}
     transition={{ duration: reduced ? 0.15 : DECK_SLIDE_DURATION, ease: EASE }}
   >
-    <DeckCardFace party={party} registerRef={registerRef} onPick={onPick} />
+    <DeckCardFace party={party} seatedHeroes={seatedHeroes} registerRef={registerRef} onPick={onPick} />
   </motion.div>
 );
 
@@ -870,9 +959,10 @@ const RailNewPartyCard: React.FC<{
 /** Visual face of a party deck card (shared by desktop rail and mobile scroll strip). */
 const DeckCardFace: React.FC<{
   party: PartyListItemDto;
+  seatedHeroes: CharacterPreview[];
   registerRef: (el: HTMLButtonElement | null) => void;
   onPick: (el: HTMLButtonElement) => void;
-}> = ({ party, registerRef, onPick }) => (
+}> = ({ party, seatedHeroes, registerRef, onPick }) => (
   <button
     ref={registerRef}
     type="button"
@@ -892,6 +982,23 @@ const DeckCardFace: React.FC<{
             'linear-gradient(to top, rgb(var(--c-bg-deep) / 0.94) 0%, rgb(var(--c-bg-deep) / 0.56) 38%, transparent 70%)',
         }}
       />
+
+      {/* Seated hero portrait badge(s) in top-left */}
+      {seatedHeroes.length > 0 && (
+        <div
+          className="pointer-events-none absolute left-3 top-3 z-10 flex items-center -space-x-2"
+          title={seatedHeroes.map((h) => h.name).join(', ')}
+        >
+          {seatedHeroes.slice(0, 3).map((hero) => (
+            <span
+              key={hero.id}
+              className="ui-party-hero-pip relative h-8 w-8 overflow-hidden rounded-full bg-bg-deep shadow-md"
+            >
+              <CharacterArt source={hero} kind="portrait" className="h-full w-full" />
+            </span>
+          ))}
+        </div>
+      )}
 
       {(party.inCombat || party.inSession) && (
         <span
@@ -942,6 +1049,170 @@ const NewPartyCardFace: React.FC<{ onClick: () => void }> = ({ onClick }) => (
     <span className="text-xs leading-snug text-ink-muted">Новый стол и свой мир</span>
   </button>
 );
+
+/**
+ * Miniature collectible hero card in the style of `HeroSelect`: stands gracefully in the upper-right
+ * quadrant of `PartySelect` wearing the hero's own world (`SettingScope`), full vertical art, subtle
+ * resting tilt that straightens on hover, and a fanned mini-stack when the user runs multiple heroes.
+ */
+const SeatedHeroCollectorCard: React.FC<{
+  heroes: CharacterPreview[];
+  onOpenHero: (hero: CharacterPreview) => void;
+}> = ({ heroes, onOpenHero }) => {
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const safeIdx = selectedIdx < heroes.length ? selectedIdx : 0;
+  const hero = heroes[safeIdx]!;
+  const extras = heroes.filter((_, i) => i !== safeIdx).slice(0, 2);
+  const setting = settingOf(hero);
+  const rank = heroRank(hero);
+  const origin = heroOrigin(hero);
+
+  return (
+    <div className="relative flex flex-col items-end gap-2">
+      <div className="relative">
+        {/* Fanned backing card(s) when the user has multiple heroes at this table */}
+        {extras.map((extra, idx) => (
+          <button
+            key={extra.id}
+            type="button"
+            onClick={() => setSelectedIdx(heroes.findIndex((h) => h.id === extra.id))}
+            title={extra.name}
+            aria-label={`Показать героя: ${extra.name}`}
+            className="ui-party-hero-card-back absolute inset-0 overflow-hidden rounded-[16px] border border-white/15 bg-bg-deep shadow-xl transition-transform duration-300 hover:brightness-110"
+            style={{
+              transform: `translate(${-(idx + 1) * 14}px, ${(idx + 1) * 6}px) rotate(${-(idx + 1) * 4.5}deg) scale(${0.95 - idx * 0.04})`,
+              zIndex: 2 - idx,
+            }}
+          >
+            <CharacterArt source={extra} kind="full" className="h-full w-full opacity-55" />
+          </button>
+        ))}
+
+        {/* Primary collectible HeroCard */}
+        <SettingScope
+          setting={setting}
+          className="ui-hero-card ui-party-hero-card-wrap relative z-10"
+          data-focused
+        >
+          <Panel
+            as="button"
+            interactive
+            active
+            onClick={() => onOpenHero(hero)}
+            aria-label={`Открыть лист: ${hero.name}`}
+            className="ui-party-hero-card ui-morph group relative flex h-full w-full flex-col overflow-hidden p-0 text-left"
+          >
+            <CharacterArt source={hero} kind="full" className="absolute inset-0 h-full w-full transition-transform duration-500 group-hover:scale-105" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-bg-deep from-10% via-bg-deep/65 via-38% to-transparent to-72%" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-bg-deep/70 to-transparent" />
+
+            {/* Top ribbon: role & rank */}
+            <div className="relative z-10 flex items-center justify-between gap-2 px-3 pt-2.5">
+              <span className="rounded-full border border-frame-bright/45 bg-bg-deep/65 px-2 py-0.5 text-[9px] font-medium uppercase tracking-[0.18em] text-frame-bright backdrop-blur-sm">
+                Ваш герой
+              </span>
+              <span className="ui-numeric rounded-full bg-bg-deep/70 px-2 py-0.5 text-[11px] font-semibold text-frame-bright backdrop-blur-sm">
+                {rank.label} {rank.value}
+              </span>
+            </div>
+
+            {/* Bottom hero identity + vitals */}
+            <div className="relative z-10 mt-auto space-y-1.5 p-3.5">
+              <div className="text-[9px] uppercase tracking-[0.22em] text-frame-bright/85">
+                {SETTING_INFO[setting].label}
+              </div>
+              <div className="ui-display ui-hero-name line-clamp-2 text-[1.25rem] leading-[1.06] text-ink">
+                {hero.name}
+              </div>
+              {origin && <div className="truncate text-[11px] text-ink-muted">{origin}</div>}
+              <div className="flex items-center gap-2 pt-1">
+                <Meter value={hero.currentHP} max={hero.maxHP} tone="hp" height={4} className="flex-1" label="Здоровье" />
+                <span className="ui-numeric text-[10px] text-ink-muted">
+                  {hero.currentHP}/{hero.maxHP}
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-frame-bright/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+                <span>Лист</span>
+                <span aria-hidden>→</span>
+              </div>
+            </div>
+          </Panel>
+        </SettingScope>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Portrait medallion of the hero(es) the signed-in user brought to the active table.
+ * Single hero: framed portrait, name, origin/rank, and micro HP meter; clicking opens the hero sheet.
+ * Multiple heroes (master's own): overlapping portrait stack with quick buttons.
+ */
+const SeatedHeroPlaque: React.FC<{
+  heroes: CharacterPreview[];
+  onOpenHero: (hero: CharacterPreview) => void;
+}> = ({ heroes, onOpenHero }) => {
+  if (heroes.length === 1) {
+    const hero = heroes[0]!;
+    const rank = heroRank(hero);
+    const origin = heroOrigin(hero);
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenHero(hero)}
+        aria-label={`Открыть лист: ${hero.name}`}
+        className="ui-party-hero-plaque group mt-5 inline-flex max-w-full items-center gap-3.5 rounded-2xl border border-frame/35 bg-bg-deep/55 py-2 pl-2 pr-4 text-left backdrop-blur-md transition-all hover:border-frame-bright/70 hover:bg-bg-deep/75"
+      >
+        <span className="ui-party-hero-pip relative h-12 w-12 shrink-0 overflow-hidden rounded-xl bg-inset shadow-md">
+          <CharacterArt source={hero} kind="portrait" className="h-full w-full" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[10px] uppercase tracking-[0.22em] text-frame-bright/85">
+            Ваш герой за столом
+          </span>
+          <span className="mt-0.5 flex items-baseline gap-2">
+            <span className="truncate font-semibold text-ink group-hover:text-frame-bright">{hero.name}</span>
+            <span className="ui-numeric shrink-0 text-xs text-ink-muted">
+              {rank.label} {rank.value}
+            </span>
+          </span>
+          <span className="mt-1 flex items-center gap-2.5">
+            {origin && <span className="truncate text-[11px] text-ink-muted">{origin}</span>}
+            <span className="flex shrink-0 items-center gap-1.5">
+              <Meter value={hero.currentHP} max={hero.maxHP} tone="hp" height={4} className="w-16" label="Здоровье" />
+              <span className="ui-numeric text-[10px] text-ink-faint">
+                {hero.currentHP}/{hero.maxHP}
+              </span>
+            </span>
+          </span>
+        </span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="ui-party-hero-plaque mt-5 inline-flex max-w-full items-center gap-3 rounded-2xl border border-frame/35 bg-bg-deep/55 py-2 pl-2.5 pr-4 backdrop-blur-md">
+      <div className="flex shrink-0 items-center -space-x-2.5">
+        {heroes.slice(0, 4).map((hero) => (
+          <button
+            key={hero.id}
+            type="button"
+            onClick={() => onOpenHero(hero)}
+            title={`Открыть лист: ${hero.name}`}
+            aria-label={`Открыть лист: ${hero.name}`}
+            className="ui-party-hero-pip relative h-10 w-10 overflow-hidden rounded-full bg-inset shadow-md transition-transform hover:z-10 hover:scale-110"
+          >
+            <CharacterArt source={hero} kind="portrait" className="h-full w-full" />
+          </button>
+        ))}
+      </div>
+      <div className="min-w-0">
+        <div className="text-[10px] uppercase tracking-[0.22em] text-frame-bright/85">Ваши герои за столом</div>
+        <div className="mt-0.5 truncate text-xs text-ink">{heroes.map((h) => h.name).join(' · ')}</div>
+      </div>
+    </div>
+  );
+};
 
 /** Empty state if the user opens PartySelect while having no parties yet. */
 const EmptyPartyStage: React.FC<{
