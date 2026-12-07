@@ -15,18 +15,20 @@ import { SettingBackdrop } from '../../ui/SettingBackdrop';
 import { SettingScope } from '../../ui/theme/SettingScope';
 import { InviteDialog } from '../party/InviteDialog';
 import { readLastHero } from './lastHero';
+import { pickFeaturedParty, rememberLastParty } from './lastParty';
 import { rulebookLabel } from '../../systems';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-/** One's heroes and tables, and the hero the page features: the one last played, else the newest. */
+/** One's heroes and tables, and the hero & party the home page features: the ones last played, else the newest. */
 export const useHomeItems = () => {
   const heroes = useCharacterStore((s) => s.charactersList);
   const parties = usePartyStore((s) => s.list);
   return useMemo(() => {
     const last = readLastHero();
     const lastHero = heroes.find((hero) => hero.id === last) ?? heroes.at(-1);
-    return { heroes, parties, lastHero };
+    const lastParty = pickFeaturedParty(parties);
+    return { heroes, parties, lastHero, lastParty };
   }, [heroes, parties]);
 };
 
@@ -36,7 +38,10 @@ export const useHomeItems = () => {
 export const usePartyEntry = () => {
   const go = useNavStore((s) => s.go);
   const [invite, setInvite] = useState<{ code: string; preview: InvitePreviewDto } | null>(null);
-  const openTable = (partyId: string) => go({ screen: 'party', partyId });
+  const openTable = (partyId: string) => {
+    rememberLastParty(partyId);
+    go({ screen: 'party', partyId });
+  };
 
   const enter = (party: PartyListItemDto) => openTable(party.id);
 

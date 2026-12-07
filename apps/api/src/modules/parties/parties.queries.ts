@@ -217,6 +217,7 @@ export class PartyQueries {
       .select({
         id: parties.id,
         name: parties.name,
+        description: parties.description,
         setting: parties.setting,
         rules: parties.rules,
         coverAssetId: parties.coverAssetId,

@@ -8,6 +8,7 @@ import { create } from 'zustand';
 export type Place =
   | { screen: 'home' }
   | { screen: 'heroes' }
+  | { screen: 'parties' }
   | { screen: 'party'; partyId: string }
   /** Founding a party, or (with an id) the master's settings of one. */
   | { screen: 'party-form'; partyId?: string }

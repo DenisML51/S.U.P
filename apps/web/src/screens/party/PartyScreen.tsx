@@ -60,6 +60,7 @@ import { GameIcon } from '../../ui/GameIcon';
 import { DiceLog } from './DiceLog';
 import { useTableCombat } from './useTableCombat';
 import { SyncStatus } from '../../ui/SyncStatus';
+import { rememberLastParty } from '../home/lastParty';
 
 const ENTER = { duration: 0.45, ease: [0.22, 1, 0.36, 1] } as const;
 
@@ -78,6 +79,10 @@ export const PartyScreen: React.FC<{ partyId: string; onOpenSettings: () => void
   const refreshParty = usePartyStore((s) => s.refreshParty);
   const go = useNavStore((s) => s.go);
   useDocumentSetting(party?.setting ?? 'service');
+
+  useEffect(() => {
+    rememberLastParty(partyId);
+  }, [partyId]);
 
   useEffect(() => {
     if (!gone && !closed) return;

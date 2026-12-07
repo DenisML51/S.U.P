@@ -288,6 +288,7 @@ export type PartyRole = 'master' | 'player';
 export interface PartyListItemDto {
   id: string;
   name: string;
+  description: string;
   setting: Setting;
   rules: PartyRules | null;
   coverAssetId: string | null;

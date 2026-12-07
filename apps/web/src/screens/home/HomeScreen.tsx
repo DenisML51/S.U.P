@@ -1,11 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { CharacterPreview, PartyListItemDto } from '@itd/schema';
 import { useCharacterStore } from '../../store/useCharacterStore';
 import { useNavStore } from '../../store/useNavStore';
 import { fullArtSrc } from '../../ui/CharacterArt';
-import { IconClose, IconCombat, IconCreate, IconExit, IconImport, IconTable } from '../../ui/icons';
-import { Drawer } from '../../ui/Drawer';
+import { IconCombat, IconCreate, IconExit, IconImport, IconTable } from '../../ui/icons';
 import { useAtLeast } from '../../ui/useBreakpoint';
 import { Button, IconButton, cx } from '../../ui/primitives';
 import { SettingScope } from '../../ui/theme/SettingScope';
@@ -24,6 +23,7 @@ import {
   usePartyEntry,
 } from './homeParts';
 import { rememberLastHero } from './lastHero';
+import { rememberLastParty } from './lastParty';
 import { TakeHeroDialog } from './TakeHeroDialog';
 import { usePartyStore } from '../../store/usePartyStore';
 import { takeInviteCode } from '../../useBrowserHistory';
@@ -41,20 +41,11 @@ const enter = (from: { x?: number; y?: number }, delay = 0) => ({
 });
 
 /**
- * As `enter`, but with no exit of its own (the page fades as a whole). For rows that can mount while
- * the page is leaving — a table just joined arrives over the socket — since a motion element with an
- * exit added to a leaving page kept that exit from ever finishing.
- */
-const enterOnly = (from: { x?: number; y?: number }, delay = 0) => {
-  const { exit: _exit, ...rest } = enter(from, delay);
-  return rest;
-};
-
-/**
  * The first screen after signing in. The hero takes the page: their art stands large on the right,
  * the whole height of the screen. On the left a narrow column reads like a menu: the hero last
- * played, ready to go on, then the tables one sits at as a quiet list. The page wears the service
- * theme and never changes with the cursor; each hero and table wears its own world inside its picture.
+ * played, ready to go on, then the latest party as a featured card with a seamless entry into the
+ * full party showcase. The page wears the service theme and never changes with the cursor; each
+ * hero and table wears its own world inside its picture.
  */
 export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSettings }) => {
   const go = useNavStore((s) => s.go);
@@ -63,9 +54,11 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
   const loadCharacter = useCharacterStore((s) => s.loadCharacter);
   const importFromJSON = useCharacterStore((s) => s.importFromJSON);
   const fileInput = useRef<HTMLInputElement>(null);
-  const { heroes, parties, lastHero: hero } = useHomeItems();
+  const { heroes, parties, lastHero: hero, lastParty } = useHomeItems();
   const entry = usePartyEntry();
   const preview = usePartyStore((s) => s.preview);
+  const [takingHero, setTakingHero] = useState(false);
+
   // Came by an invitation link: the invitation opens as if its code were typed.
   useEffect(() => {
     const code = takeInviteCode();
@@ -85,6 +78,11 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
     if (hero) rememberLastHero(hero.id);
     go({ screen: 'heroes' });
   };
+  /** Party select opens on the party shown here. */
+  const allParties = () => {
+    if (lastParty) rememberLastParty(lastParty.id);
+    go({ screen: 'parties' });
+  };
   const create = () => startCreation();
   /** A hero brought from a file (an export from here) opens on its sheet, as from hero select. */
   const onImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -93,49 +91,10 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
     if (file) await importFromJSON(file).catch(() => {});
   };
   const newParty = () => go({ screen: 'party-form' });
-  // Below the tablet width the tables leave the page for a drawer.
+  // Below the tablet width the tables section leaves the page for the dedicated party showcase.
   const phone = !useAtLeast('tablet');
-  const [tablesOpen, setTablesOpen] = useState(false);
-  /** The tables one sits at: their list, a way to gather a new one and to join one by its code. */
-  const tables = (
-    <>
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-        <div>
-          <div className="whitespace-nowrap text-[11px] uppercase tracking-[0.26em] text-ink-faint">
-            Игра с мастером
-          </div>
-          <div className="mt-1 flex items-baseline gap-2 text-[1.6rem] font-semibold leading-tight text-ink">
-            Партии
-            {!!parties?.length && <span className="text-base font-normal text-ink-faint">{parties.length}</span>}
-          </div>
-        </div>
-        {!!parties?.length && (
-          <Button variant="secondary" size="sm" icon={<IconCreate width={15} height={15} />} onClick={newParty}>
-            Собрать партию
-          </Button>
-        )}
-      </div>
 
-      {parties?.length ? (
-        <TableList parties={parties} onOpen={entry.enter} />
-      ) : (
-        <div className="min-h-0 flex-1 pt-5">
-          {parties && (
-            <AddCard
-              title="Собрать партию"
-              hint="Станьте мастером своего стола — или сядьте за чужой по коду, который даст мастер"
-              onClick={newParty}
-            />
-          )}
-        </div>
-      )}
-
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="shrink-0 text-sm text-ink-muted">Код приглашения</span>
-        <InviteCodeField onFound={entry.showInvite} className="min-w-[13rem] flex-1" />
-      </div>
-    </>
-  );
+  const takingParty = takingHero && lastParty && lastParty.myHeroes.length > 0 ? lastParty : null;
 
   return (
     <SettingScope
@@ -170,8 +129,7 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
                 variant="secondary"
                 size="sm"
                 icon={<IconTable width={16} height={16} />}
-                onClick={() => setTablesOpen(true)}
-                aria-expanded={tablesOpen}
+                onClick={allParties}
               >
                 Партии
                 {!!parties?.length && <span className="text-ink-faint">{parties.length}</span>}
@@ -229,39 +187,79 @@ export const HomeScreen: React.FC<{ onOpenSettings: () => void }> = ({ onOpenSet
             )}
           </motion.section>
 
-          {/* ---------------------------------------------------------------- The tables */}
+          {/* ---------------------------------------------------------------- Latest party */}
           {!phone && (
             <motion.section
               className="ui-hub-smoke mt-[clamp(1.5rem,5vh,3rem)] flex min-h-0 flex-1 flex-col"
               {...enter({ x: -24 }, 0.22)}
             >
               <div className="ui-hub-rule mb-6" aria-hidden />
-              {tables}
+
+              <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+                <div>
+                  <div className="whitespace-nowrap text-[11px] uppercase tracking-[0.26em] text-ink-faint">
+                    {lastParty ? 'Последняя партия' : 'Игра с мастером'}
+                  </div>
+                  <div className="mt-1 flex items-baseline gap-2 text-[1.6rem] font-semibold leading-tight text-ink">
+                    Партии
+                    {!!parties?.length && <span className="text-base font-normal text-ink-faint">{parties.length}</span>}
+                  </div>
+                </div>
+              </div>
+
+              {lastParty ? (
+                <div className="mt-4 flex flex-col gap-4">
+                  <FeaturedPartyCard
+                    party={lastParty}
+                    onOpen={() => entry.enter(lastParty)}
+                    onTakeHero={() => setTakingHero(true)}
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      icon={<IconTable width={16} height={16} />}
+                      onClick={allParties}
+                    >
+                      Все партии
+                      {!!parties?.length && <span className="text-ink-faint">{parties.length}</span>}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="md"
+                      icon={<IconCreate width={15} height={15} />}
+                      onClick={newParty}
+                    >
+                      Собрать партию
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="pt-5">
+                  {parties && (
+                    <AddCard
+                      title="Собрать партию"
+                      hint="Станьте мастером своего стола — или сядьте за чужой по коду, который даст мастер"
+                      onClick={newParty}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 pt-5">
+                <span className="shrink-0 text-sm text-ink-muted">Код приглашения</span>
+                <InviteCodeField onFound={entry.showInvite} className="min-w-[13rem] flex-1" />
+              </div>
             </motion.section>
           )}
         </main>
       </div>
-      {/* A phone has no room for the tables beside the hero: they slide out from the header. */}
-      {phone && (
-        <Drawer open={tablesOpen} onClose={() => setTablesOpen(false)} label="Партии" side="right">
-          <SettingScope setting="service" className="ui-touch flex min-h-0 flex-1 flex-col px-4 pb-4 pt-12">
-            <IconButton
-              label="Свернуть"
-              size={40}
-              onClick={() => setTablesOpen(false)}
-              className="absolute right-2 top-2 z-10"
-            >
-              <IconClose width={18} height={18} />
-            </IconButton>
-            {tables}
-          </SettingScope>
-        </Drawer>
-      )}
+
+      <TakeHeroDialog party={takingParty} onClose={() => setTakingHero(false)} />
       {entry.dialogs}
     </SettingScope>
   );
 };
-
 
 // ------------------------------------------------------------------------------------------------
 
@@ -277,6 +275,44 @@ const HeroTitle: React.FC<{ hero: CharacterPreview }> = ({ hero }) => {
     </SettingScope>
   );
 };
+
+/** The single featured (latest) party on the home hub, wearing its own world inside the card. */
+const FeaturedPartyCard: React.FC<{
+  party: PartyListItemDto;
+  onOpen: () => void;
+  onTakeHero: () => void;
+}> = ({ party, onOpen, onTakeHero }) => (
+  <SettingScope setting={party.setting} className="flex items-center gap-2">
+    <button type="button" onClick={onOpen} className="ui-featured-party min-w-0 flex-1">
+      <div className="ui-featured-party__cover relative overflow-hidden">
+        <PartyPicture party={party} className="absolute inset-0 h-full w-full" />
+      </div>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-[10px] uppercase tracking-[0.22em] text-frame-bright/85">
+            {SETTING_INFO[party.setting].label}
+          </span>
+          <PartyState party={party} />
+        </span>
+        <span className="ui-display ui-title mt-0.5 block truncate text-[1.45rem] leading-tight text-ink">
+          {party.name}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-ink-muted">
+          {partyRole(party)} · {party.memberCount}{' '}
+          {plural(party.memberCount, 'участник', 'участника', 'участников')}
+        </span>
+      </span>
+      <span className="ui-featured-party__go shrink-0 text-lg text-ink-muted" aria-hidden>
+        →
+      </span>
+    </button>
+    {party.role === 'player' && !party.inSession && party.myHeroes.length > 0 && (
+      <IconButton label="Забрать героя" className="shrink-0" onClick={onTakeHero}>
+        <IconExit width={18} height={18} />
+      </IconButton>
+    )}
+  </SettingScope>
+);
 
 /** Something to make while there is none yet: a quiet dashed card that opens its making. */
 const AddCard: React.FC<{ title: string; hint: string; onClick: () => void; className?: string }> = ({
@@ -296,95 +332,21 @@ const AddCard: React.FC<{ title: string; hint: string; onClick: () => void; clas
   </button>
 );
 
-/** Which ends of a scrolled box have more beyond them: "up", "down", both or neither. */
-const useScrollEdges = (deps: unknown) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState('');
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    const measure = () => {
-      const up = box.scrollTop > 2;
-      const down = box.scrollTop + box.clientHeight < box.scrollHeight - 2;
-      setMore([up && 'up', down && 'down'].filter(Boolean).join(' '));
-    };
-    measure();
-    box.addEventListener('scroll', measure, { passive: true });
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => {
-      box.removeEventListener('scroll', measure);
-      observer.disconnect();
-    };
-  }, [deps]);
-  return { ref, more };
-};
-
-/**
- * The tables as a quiet list: a small cover, the name in its world's face, who plays and the state.
- * Scrolls when the column cannot hold them all, fading at the edge it scrolls past.
- */
-const TableList: React.FC<{ parties: PartyListItemDto[]; onOpen: (party: PartyListItemDto) => void }> = ({
-  parties,
-  onOpen,
-}) => {
-  const { ref, more } = useScrollEdges(parties.length);
-  /** The table whose heroes the player is taking back; read from the list, so it follows the change. */
-  const [takingId, setTakingId] = useState<string | null>(null);
-  const taking = parties.find((party) => party.id === takingId && party.myHeroes.length > 0) ?? null;
-  return (
-    <div ref={ref} data-more={more} className="ui-table-list ui-scroll -mx-3 mt-4 min-h-0 flex-1 overflow-y-auto">
-      {parties.map((party, index) => (
-        <motion.div key={party.id} {...enterOnly({ y: 12 }, 0.3 + index * 0.05)}>
-          <SettingScope setting={party.setting} className="flex items-center">
-            <button type="button" onClick={() => onOpen(party)} className="ui-table-row min-w-0 flex-1">
-              <PartyPicture party={party} className="ui-table-row__picture relative" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[10px] uppercase tracking-[0.22em] text-frame-bright/80">
-                  {SETTING_INFO[party.setting].label}
-                </span>
-                <span className="ui-display ui-title block truncate text-[1.35rem] leading-tight text-ink">
-                  {party.name}
-                </span>
-                <span className="block truncate text-xs text-ink-muted">
-                  {partyRole(party)} · {party.memberCount}{' '}
-                  {plural(party.memberCount, 'участник', 'участника', 'участников')}
-                </span>
-              </span>
-              <PartyState party={party} />
-              <span className="ui-table-row__go text-ink-muted" aria-hidden>
-                →
-              </span>
-            </button>
-            {/* Between sessions the table is closed: the player takes a hero back from here. */}
-            {party.role === 'player' && !party.inSession && party.myHeroes.length > 0 && (
-              <IconButton label="Забрать героя" className="shrink-0" onClick={() => setTakingId(party.id)}>
-                <IconExit width={18} height={18} />
-              </IconButton>
-            )}
-          </SettingScope>
-        </motion.div>
-      ))}
-      <TakeHeroDialog party={taking} onClose={() => setTakingId(null)} />
-    </div>
-  );
-};
-
-/** The state as a dot (crossed swords in a fight; a table in play breathes) and its name, when there is room. */
+/** The state as a dot (crossed swords in a fight; a table in play breathes) and its name. */
 const PartyState: React.FC<{ party: PartyListItemDto }> = ({ party }) => (
   <span
     className={cx(
-      'flex shrink-0 items-center gap-1.5 text-xs',
+      'flex shrink-0 items-center gap-1.5 text-[11px]',
       party.inCombat ? 'text-danger' : party.inSession ? 'text-success' : 'text-ink-faint',
     )}
     title={partyState(party)}
   >
     {party.inCombat ? (
-      <IconCombat width={14} height={14} />
+      <IconCombat width={13} height={13} />
     ) : (
       <span className={cx('ui-party-dot', party.inSession && 'ui-party-dot--live')} />
     )}
-    <span className="ui-table-row__state">{partyState(party)}</span>
+    <span className="max-sm:hidden">{partyState(party)}</span>
   </span>
 );
 

@@ -533,3 +533,119 @@ button.ui-initiative__token:hover .ui-initiative__portrait {
     opacity: 0;
   }
 }
+
+/* ---------------------------------------------------------------- Home: featured latest party */
+.ui-featured-party {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  width: 100%;
+  padding: 0.85rem;
+  border-radius: calc(var(--radius) * 0.9);
+  border: 1px solid rgb(var(--c-frame) / 0.28);
+  background: rgb(var(--c-surface) / 0.42);
+  backdrop-filter: blur(18px);
+  text-align: left;
+  transition: border-color 0.3s, background-color 0.3s, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s;
+}
+.ui-featured-party:hover,
+.ui-featured-party:focus-visible {
+  border-color: rgb(var(--c-frame-bright) / 0.58);
+  background: rgb(var(--c-surface) / 0.65);
+  box-shadow: 0 18px 42px -20px rgb(0 0 0 / 0.8);
+  transform: translateY(-1px);
+  outline: none;
+}
+.ui-featured-party__cover {
+  width: 8.5rem;
+  aspect-ratio: 16 / 10;
+  flex-shrink: 0;
+  border-radius: calc(var(--radius) * 0.55);
+  border: 1px solid rgb(var(--c-frame) / 0.35);
+  transition: border-color 0.3s;
+}
+.ui-featured-party:hover .ui-featured-party__cover {
+  border-color: rgb(var(--c-frame-bright) / 0.65);
+}
+.ui-featured-party__cover img {
+  filter: brightness(0.84) saturate(0.92);
+  transition: filter 0.45s, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-featured-party:hover .ui-featured-party__cover img {
+  filter: brightness(1) saturate(1.04);
+  transform: scale(1.07);
+}
+.ui-featured-party__go {
+  opacity: 0.45;
+  transform: translateX(-3px);
+  transition: opacity 0.25s, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ui-featured-party:hover .ui-featured-party__go,
+.ui-featured-party:focus-visible .ui-featured-party__go {
+  opacity: 1;
+  transform: translateX(1px);
+}
+
+/* ---------------------------------------------------------------- PartySelect (Cards Opening) */
+.ui-party-select__orb {
+  background: rgb(var(--c-frame-bright));
+  color: rgb(var(--c-bg-deep));
+  box-shadow: 0 10px 30px -8px rgb(var(--c-frame-bright) / 0.55);
+}
+.ui-party-select__orb:hover {
+  box-shadow: 0 14px 36px -6px rgb(var(--c-frame-bright) / 0.72);
+}
+
+.ui-party-deck-stage {
+  --deck-w: clamp(10rem, 13.2vw, 13rem);
+  --deck-h: calc(var(--deck-w) / 0.68);
+  --deck-gap: 1.25rem;
+  height: var(--deck-h);
+}
+
+.ui-party-deck-card {
+  width: var(--deck-w, clamp(9.75rem, 13.2vw, 13rem));
+  height: var(--deck-h, auto);
+  aspect-ratio: 0.68;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 20px 44px -14px rgb(0 0 0 / 0.8);
+  transition: border-color 0.28s, box-shadow 0.32s;
+}
+.ui-party-deck-card:hover {
+  border-color: rgb(var(--c-frame-bright) / 0.68);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 26px 52px -12px rgb(0 0 0 / 0.9);
+}
+.ui-party-deck-card__media img {
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), filter 0.35s;
+  filter: brightness(0.9) saturate(0.95);
+}
+.ui-party-deck-card:hover .ui-party-deck-card__media img {
+  transform: scale(1.06);
+  filter: brightness(1) saturate(1.06);
+}
+.ui-party-deck-track {
+  scrollbar-width: none;
+}
+.ui-party-deck-track::-webkit-scrollbar {
+  display: none;
+}
+@media (max-width: 1023.98px) {
+  .ui-party-deck-stage {
+    --deck-w: clamp(8.25rem, 28vw, 10.75rem);
+    --deck-gap: 0.875rem;
+    height: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-featured-party,
+  .ui-featured-party__cover img,
+  .ui-party-deck-card,
+  .ui-party-deck-card__media img {
+    transition: none;
+    transform: none;
+  }
+}
